@@ -767,41 +767,76 @@
   transition: background-color 160ms var(--ease-dash);
 }
 
+.row[data-down] {
+  background: color-mix(in oklch, var(--bad) 7%, transparent);
+}
+
 @media (hover: hover) {
   a.row:hover {
     background: var(--raised);
   }
+
+  a.row[data-down]:hover {
+    background: color-mix(in oklch, var(--bad) 12%, transparent);
+  }
 }
 
-/* ── Morse strip: one mark per check, dots for answers and dashes for misses ── */
+/* ── Morse strip: fixed-width timeline of dots (up) and vertical dashes (miss) ── */
 
 .morse {
+  --morse-slot: 3px;
+  --morse-gap: 2px;
+  --morse-max: 30;
+  --morse-visible: min(var(--morse-take, 30), var(--morse-max));
   display: flex;
-  flex: 1 1 0;
+  flex: none;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
-  min-width: 40px;
-  height: 12px;
+  gap: var(--morse-gap);
+  width: max(
+    0px,
+    calc(var(--morse-visible) * (var(--morse-slot) + var(--morse-gap)) - var(--morse-gap))
+  );
+  height: 14px;
   overflow: hidden;
   color: var(--ink-3);
 }
 
 .morse i {
   flex: none;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
+  width: var(--morse-slot);
+  height: var(--morse-slot);
+  border-radius: 9999px;
   background: currentColor;
-  opacity: 0.7;
+  opacity: 0.68;
+}
+
+.morse i[data-empty] {
+  opacity: 0.2;
 }
 
 .morse i[data-miss] {
-  width: 9px;
-  height: 3px;
-  border-radius: 2px;
+  height: 10px;
   background: var(--bad);
   opacity: 1;
+}
+
+@container (max-width: 440px) {
+  .morse {
+    --morse-max: 24;
+  }
+}
+
+@container (max-width: 390px) {
+  .morse {
+    --morse-max: 18;
+  }
+}
+
+@container (max-width: 365px) {
+  .morse {
+    --morse-max: 12;
+  }
 }
 
 /* ── Sheet ──────────────────────────────────────────────────────────────── */

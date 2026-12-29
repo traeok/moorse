@@ -2,7 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import type { ServiceState, TileSpec } from "../../shared/types";
 import { Avatar } from "../components/Avatar";
 import { Glyph } from "../components/Glyph";
-import { Morse } from "../components/Morse";
+import { MORSE_TAKE, Morse } from "../components/Morse";
 import { Tile } from "../components/Tile";
 import { duration } from "../lib/format";
 import { useNow } from "../lib/hooks";
@@ -76,24 +76,39 @@ function Row({ service, now }: { service: ServiceState; now: number }) {
   const status = serviceStatus(service);
   const link = serviceLink(service);
   const held = service.since ? duration(Math.max(0, now - service.since)) : null;
+  const recent = service.history.slice(-MORSE_TAKE);
+  const misses = recent.filter((point) => !point.ok).length;
+  const down = service.status === "down";
+  const missNote =
+    service.status === "up" && misses > 0
+      ? ` · ${misses} ${misses === 1 ? "miss" : "misses"} in last ${recent.length}`
+      : "";
+  const errorNote = down && service.message ? ` · ${service.message}` : "";
   const tip =
     service.status === "pending"
       ? `Checking ${service.target}`
-      : `${service.target} · ${status.label.toLowerCase()}${held ? ` for ${held}` : ""}`;
+      : `${service.target} · ${status.label.toLowerCase()}${held ? ` for ${held}` : ""}${errorNote}${missNote}`;
 
   const body = (
     <>
       <Glyph shape={status.shape} tone={status.tone} />
-      <Avatar name={service.name} icon={service.icon} size={20} dim={service.status === "down"} />
-      <span className="min-w-0 flex-initial truncate text-[14px]">
+      <Avatar name={service.name} icon={service.icon} size={20} dim={down} />
+      <span className="min-w-0 flex-1 truncate text-[14px]">
         {service.name}
-        <span className="sr-only">, {status.label}</span>
+        <span className="sr-only">
+          , {status.label}
+          {service.status === "up" && misses > 0
+            ? `, ${misses} ${misses === 1 ? "miss" : "misses"} in last ${recent.length}`
+            : ""}
+        </span>
       </span>
       <Morse history={service.history} />
-      <span className="meta w-[72px] flex-none text-right text-ink-2">
+      <span
+        className={`meta w-[72px] flex-none truncate text-right ${down ? "tone-bad" : "text-ink-2"}`}
+      >
         {service.status === "up" && service.latency !== null
           ? `${service.latency} ms`
-          : service.status === "down"
+          : down
             ? (service.message ?? "Down")
             : ""}
       </span>
@@ -109,11 +124,18 @@ function Row({ service, now }: { service: ServiceState; now: number }) {
   return (
     <li>
       {link ? (
-        <a className="row" href={link} target="_blank" rel="noreferrer" data-tip={tip}>
+        <a
+          className="row"
+          href={link}
+          target="_blank"
+          rel="noreferrer"
+          data-down={down ? "" : undefined}
+          data-tip={tip}
+        >
           {body}
         </a>
       ) : (
-        <div className="row" data-tip={tip}>
+        <div className="row" data-down={down ? "" : undefined} data-tip={tip}>
           {body}
         </div>
       )}
