@@ -1,8 +1,13 @@
 import { isUnsafeLink } from "../../shared/links";
-import type { ContainerInfo, MachineState, ServiceState } from "../../shared/types";
+import type {
+  ContainerInfo,
+  ContainerUpdatePhase,
+  MachineState,
+  ServiceState,
+} from "../../shared/types";
 
 export type Shape = "dot" | "dash" | "ring";
-export type Tone = "good" | "warn" | "bad" | "idle";
+export type Tone = "good" | "warn" | "bad" | "idle" | "update";
 
 export interface Status {
   shape: Shape;
@@ -82,4 +87,27 @@ export function portUrl(port: number, machine: MachineState): string {
   if (port === 443) return `https://${name}`;
   if (port === 80) return `http://${name}`;
   return `http://${name}:${port}`;
+}
+
+export function hasUpdate(c: ContainerInfo): boolean {
+  return c.update?.status === "available";
+}
+
+export function shortDigest(digest: string | null | undefined): string | null {
+  if (!digest) return null;
+  const stripped = digest.startsWith("sha256:") ? digest.slice(7) : digest;
+  return stripped.slice(0, 12);
+}
+
+const UPDATE_PHASES: Record<ContainerUpdatePhase, string> = {
+  pulling: "Pulling image…",
+  stopping: "Stopping…",
+  recreating: "Recreating…",
+  starting: "Starting…",
+  done: "Updated",
+  failed: "Update failed",
+};
+
+export function updatePhaseLabel(phase: ContainerUpdatePhase): string {
+  return UPDATE_PHASES[phase];
 }

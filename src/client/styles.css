@@ -16,6 +16,7 @@
   --color-good: var(--good);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
+  --color-update: var(--update);
 
   --ease-dash: cubic-bezier(0.22, 1, 0.36, 1);
   --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
@@ -41,6 +42,7 @@
   --good: #4cc38a;
   --warn: #f0b23e;
   --bad: #ee5d62;
+  --update: #5ba4f5;
   --ring: var(--tile);
   --float: #26282e;
   --float-ink: #eef0f3;
@@ -61,6 +63,7 @@
   --good: #1c9a58;
   --warn: #c47f08;
   --bad: #d93f44;
+  --update: #2563eb;
   --float: #1d1f24;
   --float-ink: #eef0f3;
   --shadow-float: 0 12px 32px rgb(21 23 28 / 0.14);
@@ -509,6 +512,14 @@
   color: var(--ink-3);
 }
 
+.tone-update {
+  color: var(--update);
+}
+
+.spin {
+  animation: spin 800ms linear infinite;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -594,6 +605,34 @@
 
 .btn-danger:hover:not(:disabled) {
   background: color-mix(in oklch, var(--bad) 26%, var(--raised));
+}
+
+.btn-update {
+  background: color-mix(in oklch, var(--update) 16%, var(--raised));
+  color: var(--update);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--update) 36%, transparent);
+}
+
+.btn-update:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--update) 24%, var(--raised));
+}
+
+.update-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--update) 16%, transparent);
+  color: var(--update);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--update) 28%, transparent);
+}
+
+.update-banner {
+  border-radius: 12px;
+  background: color-mix(in oklch, var(--update) 10%, var(--raised));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--update) 26%, transparent);
 }
 
 .seg {

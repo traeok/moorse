@@ -5,6 +5,7 @@ import type {
   ComposeRun,
   ContainerAction,
   ContainerInfo,
+  ContainerUpdateResult,
   DashState,
   LogLine,
   MachineState,
@@ -120,6 +121,7 @@ export class Hub {
         containers: [],
         stacks: [],
         canCreateStack: false,
+        updates: { enabled: false, checking: false, lastCheckedAt: null, updating: {} },
       },
     });
   }
@@ -198,6 +200,12 @@ export class Hub {
       return;
     }
 
+    if (event.type === "updates") {
+      state.updates = event.updates;
+      this.broadcast({ type: "updates", id, updates: event.updates });
+      return;
+    }
+
     const alive = new Set<string>();
     for (const container of event.containers) {
       alive.add(container.id);
@@ -258,8 +266,8 @@ export class Hub {
   agentState(): AgentState | null {
     const machine = this.localId ? this.machines.get(this.localId) : undefined;
     if (!machine) return null;
-    const { info, sample, fs, docker, containers, stacks, canCreateStack } = machine.state;
-    return { info, sample, fs, docker, containers, stacks, canCreateStack };
+    const { info, sample, fs, docker, containers, stacks, canCreateStack, updates } = machine.state;
+    return { info, sample, fs, docker, containers, stacks, canCreateStack, updates };
   }
 
   get localMachineId(): string | null {
@@ -290,6 +298,27 @@ export class Hub {
       throw new ForbiddenError("That is the container running this dashboard");
     }
     await machine.source.action(containerId, action);
+  }
+
+  async checkUpdates(machineId: string, containerId?: string): Promise<void> {
+    const machine = this.machine(machineId);
+    if (containerId && !machine.state.containers.some((c) => c.id === containerId)) {
+      throw new NotFoundError("No such container");
+    }
+    await machine.source.checkUpdates(containerId);
+  }
+
+  async updateContainer(machineId: string, containerId: string): Promise<ContainerUpdateResult> {
+    const machine = this.machine(machineId);
+    const container = machine.state.containers.find((c) => c.id === containerId);
+    if (!container) throw new NotFoundError("No such container");
+    if (container.self) {
+      throw new ForbiddenError("That is the container running this dashboard");
+    }
+    if (machine.state.updates.updating[containerId]) {
+      throw new ConflictError(`${container.label} is already updating`);
+    }
+    return machine.source.updateContainer(containerId);
   }
 
   logs(machineId: string, containerId: string, options: LogOptions): AsyncGenerator<LogLine[]> {

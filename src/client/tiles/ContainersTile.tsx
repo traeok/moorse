@@ -1,6 +1,24 @@
-import { ArrowUpRight, Pencil, Play, Plus, RotateCw, Search, Square, Terminal } from "lucide-react";
+import {
+  ArrowUp,
+  ArrowUpCircle,
+  ArrowUpRight,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCw,
+  Search,
+  Square,
+  Terminal,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ContainerInfo, MachineState, StackSummary, TileSpec } from "../../shared/types";
+import type {
+  ContainerInfo,
+  ContainerUpdatePhase,
+  MachineState,
+  StackSummary,
+  TileSpec,
+} from "../../shared/types";
 import { Sparkline } from "../charts/Sparkline";
 import { Avatar } from "../components/Avatar";
 import { Glyph } from "../components/Glyph";
@@ -8,12 +26,23 @@ import { Segmented } from "../components/Segmented";
 import { Tile } from "../components/Tile";
 import { bytes, percent, shortDuration } from "../lib/format";
 import { useNow } from "../lib/hooks";
-import { containerLink, containerStatus } from "../lib/status";
+import { containerLink, containerStatus, hasUpdate, updatePhaseLabel } from "../lib/status";
 import { stackStatus } from "../StackSheet";
-import { act, openContainer, openNewStack, openStack, runStackAction, useStore } from "../store";
+import {
+  act,
+  type ContainerFilter,
+  checkUpdates,
+  openContainer,
+  openNewStack,
+  openStack,
+  runStackAction,
+  setContainerFilter,
+  updateAllContainers,
+  updateContainer,
+  useStore,
+} from "../store";
 
 type Mode = "containers" | "stacks";
-type Filter = "all" | "running" | "stopped" | "issues";
 type Sort = "name" | "cpu" | "mem";
 
 const ICON = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
@@ -31,15 +60,21 @@ const isUp = (c: ContainerInfo) =>
 
 export function ContainersTile({ spec, machine, canAct, portLinks, order }: ContainersTileProps) {
   const [mode, setMode] = useState<Mode>("containers");
-  const [filter, setFilter] = useState<Filter>("all");
+  const filter = useStore((s) => s.containerFilter);
+  const updatingAll = useStore((s) => s.updatingAll[machine.id]);
   const [sort, setSort] = useState<Sort>("name");
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const pending = useStore((s) => s.pending);
   const now = useNow();
-  const { containers, stacks, canCreateStack } = machine;
+  const { containers, stacks, canCreateStack, updates } = machine;
   const hasStacksTab = stacks.length > 0 || canCreateStack;
   const activeMode: Mode = hasStacksTab ? mode : "containers";
+
+  // Jump back to Containers when the user clicks the header's Updates pill while viewing Stacks.
+  useEffect(() => {
+    if (filter === "updates") setMode("containers");
+  }, [filter]);
 
   // "/" jumps to the search box, the way it does in most tools.
   useEffect(() => {
@@ -66,10 +101,14 @@ export function ContainersTile({ spec, machine, canAct, portLinks, order }: Cont
       running,
       stopped: containers.length - running,
       issues: containers.filter((c) => containerStatus(c).attention).length,
+      updates: containers.filter(hasUpdate).length,
     };
   }, [containers]);
 
-  const active: Filter = filter === "issues" && counts.issues === 0 ? "all" : filter;
+  const active: ContainerFilter =
+    (filter === "issues" && counts.issues === 0) || (filter === "updates" && counts.updates === 0)
+      ? "all"
+      : filter;
 
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -77,6 +116,7 @@ export function ContainersTile({ spec, machine, canAct, portLinks, order }: Cont
       if (active === "running" && !isUp(c)) return false;
       if (active === "stopped" && isUp(c)) return false;
       if (active === "issues" && !containerStatus(c).attention) return false;
+      if (active === "updates" && !hasUpdate(c)) return false;
       if (!needle) return true;
       return [c.label, c.name, c.image, c.project ?? ""].some((text) =>
         text.toLowerCase().includes(needle),
@@ -101,12 +141,33 @@ export function ContainersTile({ spec, machine, canAct, portLinks, order }: Cont
     });
   }, [stacks, containers, query]);
 
-  const filters: { value: Filter; label: string; count: number }[] = [
+  const filters: {
+    value: ContainerFilter;
+    label: string;
+    count: number;
+    tone?: "update" | "warn";
+  }[] = [
     { value: "all", label: "All", count: counts.all },
     { value: "running", label: "Running", count: counts.running },
     { value: "stopped", label: "Stopped", count: counts.stopped },
   ];
-  if (counts.issues > 0) filters.push({ value: "issues", label: "Issues", count: counts.issues });
+  if (counts.issues > 0) {
+    filters.push({ value: "issues", label: "Issues", count: counts.issues, tone: "warn" });
+  }
+  if (counts.updates > 0) {
+    filters.push({ value: "updates", label: "Updates", count: counts.updates, tone: "update" });
+  }
+
+  const checkedAgo = updates.lastCheckedAt
+    ? shortDuration(Math.max(0, now - updates.lastCheckedAt))
+    : null;
+  const checkTip = updates.checking
+    ? "Checking for updates…"
+    : checkedAgo
+      ? `Check for updates · checked ${checkedAgo} ago`
+      : "Check for updates";
+  const updatableCount = containers.filter((c) => hasUpdate(c) && !c.self).length;
+  const anyUpdating = Object.keys(updates.updating).length > 0;
 
   return (
     <Tile spec={spec} label={activeMode === "stacks" ? "Stacks" : "Containers"} grow order={order}>
@@ -126,22 +187,46 @@ export function ContainersTile({ spec, machine, canAct, portLinks, order }: Cont
             <h2 className="tile-title mr-1">Containers</h2>
           )}
           {activeMode === "containers" && (
-            <Segmented label="Show" value={active} options={filters} onChange={setFilter} />
+            <Segmented
+              label="Show"
+              value={active}
+              options={filters}
+              onChange={setContainerFilter}
+            />
           )}
           <div className="flex-1" />
           {activeMode === "containers" ? (
-            <div className="hide-narrow">
-              <Segmented
-                label="Sort by"
-                value={sort}
-                options={[
-                  { value: "name", label: "Name" },
-                  { value: "cpu", label: "CPU" },
-                  { value: "mem", label: "Memory" },
-                ]}
-                onChange={setSort}
-              />
-            </div>
+            <>
+              <div className="hide-narrow">
+                <Segmented
+                  label="Sort by"
+                  value={sort}
+                  options={[
+                    { value: "name", label: "Name" },
+                    { value: "cpu", label: "CPU" },
+                    { value: "mem", label: "Memory" },
+                  ]}
+                  onChange={setSort}
+                />
+              </div>
+              {canAct && updates.enabled && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={updates.checking}
+                  aria-label="Check for updates"
+                  data-tip={checkTip}
+                  onClick={() => void checkUpdates(machine.id)}
+                >
+                  <RefreshCw
+                    size={15}
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                    className={updates.checking ? "spin text-update" : undefined}
+                  />
+                </button>
+              )}
+            </>
           ) : (
             canAct &&
             canCreateStack && (
@@ -175,6 +260,47 @@ export function ContainersTile({ spec, machine, canAct, portLinks, order }: Cont
           </label>
         </header>
 
+        {activeMode === "containers" && active === "updates" && shown.length > 0 && (
+          <div className="mx-3 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-raised/70 px-3.5 py-2 text-[12px]">
+            <div className="flex min-w-0 items-center gap-2 text-ink-2">
+              <ArrowUpCircle
+                size={15}
+                strokeWidth={1.7}
+                aria-hidden="true"
+                className="flex-none text-update"
+              />
+              <span className="truncate">
+                {counts.updates === 1
+                  ? "1 container has a newer image"
+                  : `${counts.updates} containers have newer images`}
+              </span>
+              {checkedAgo && (
+                <span className="meta hidden sm:inline">· checked {checkedAgo} ago</span>
+              )}
+            </div>
+            {canAct && updatableCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-update h-7 gap-1.5 rounded-lg px-2.5 text-[12px]"
+                disabled={Boolean(updatingAll) || anyUpdating}
+                onClick={() => void updateAllContainers(machine.id)}
+              >
+                {updatingAll ? (
+                  <>
+                    <Glyph shape="busy" tone="update" />
+                    Updating {updatingAll.current} of {updatingAll.total}
+                  </>
+                ) : (
+                  <>
+                    <ArrowUpCircle size={14} strokeWidth={1.7} aria-hidden="true" />
+                    {updatableCount === 1 ? "Update" : `Update all (${updatableCount})`}
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        )}
+
         {activeMode === "containers" ? (
           shown.length > 0 ? (
             <ul className="scroll-y grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(264px,1fr))] content-start gap-2 px-3 pb-3">
@@ -184,6 +310,7 @@ export function ContainersTile({ spec, machine, canAct, portLinks, order }: Cont
                   container={container}
                   machine={machine}
                   busy={pending[container.id] !== undefined}
+                  updatingPhase={updates.updating[container.id]}
                   canAct={canAct}
                   link={containerLink(container, machine, portLinks)}
                   now={now}
@@ -338,16 +465,19 @@ interface CardProps {
   container: ContainerInfo;
   machine: MachineState;
   busy: boolean;
+  updatingPhase: ContainerUpdatePhase | undefined;
   canAct: boolean;
   link: string | null;
   now: number;
 }
 
-function Card({ container: c, machine, busy, canAct, link, now }: CardProps) {
+function Card({ container: c, machine, busy, updatingPhase, canAct, link, now }: CardProps) {
   const status = containerStatus(c);
   const up = isUp(c);
   const quiet = status.label === "Running";
   const live = c.state === "running" && c.cpu !== null;
+  const updatable = hasUpdate(c);
+  const isUpdating = updatingPhase !== undefined;
 
   let detail: string;
   if (quiet) {
@@ -363,18 +493,26 @@ function Card({ container: c, machine, busy, canAct, link, now }: CardProps) {
       <button
         type="button"
         className="card-hit"
-        aria-label={`${c.label}, ${status.label.toLowerCase()}. Show details`}
+        aria-label={`${c.label}, ${status.label.toLowerCase()}${updatable ? ", update available" : ""}. Show details`}
         onClick={() => openContainer(machine.id, c.id)}
       />
       <Avatar name={c.label} icon={c.icon} dim={!up} />
       <div className="pointer-events-none min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <Glyph shape={busy ? "busy" : status.shape} tone={status.tone} />
+          <Glyph
+            shape={busy || isUpdating ? "busy" : status.shape}
+            tone={isUpdating ? "update" : status.tone}
+          />
           <span
             className={`min-w-0 flex-1 truncate text-[14px] leading-5 font-medium ${up ? "" : "text-ink-2"}`}
           >
             {c.label}
           </span>
+          {updatable && !isUpdating && (
+            <span className="update-badge" aria-hidden="true">
+              <ArrowUp size={11} strokeWidth={2.4} aria-hidden="true" />
+            </span>
+          )}
           {live && (
             <span className="flex-none text-ink-3">
               <Sparkline values={c.cpuHistory} floor={Math.max(5, (c.cpu ?? 0) * 1.5)} />
@@ -382,8 +520,10 @@ function Card({ container: c, machine, busy, canAct, link, now }: CardProps) {
           )}
         </div>
         <div className="meta flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate">{detail || c.name}</span>
-          {live && (
+          <span className={`min-w-0 flex-1 truncate ${isUpdating ? "text-update" : ""}`}>
+            {isUpdating ? updatePhaseLabel(updatingPhase) : detail || c.name}
+          </span>
+          {live && !isUpdating && (
             <span className="flex-none text-ink-2">
               {percent(c.cpu ?? 0)}
               {c.mem !== null && <span className="text-ink-3"> · {bytes(c.mem)}</span>}
@@ -392,6 +532,18 @@ function Card({ container: c, machine, busy, canAct, link, now }: CardProps) {
         </div>
       </div>
       <div className="card-actions">
+        {canAct && !c.self && updatable && (
+          <button
+            type="button"
+            className="icon-btn text-update"
+            disabled={busy || isUpdating}
+            aria-label={`Update ${c.label}`}
+            data-tip="Update container"
+            onClick={() => void updateContainer(machine.id, c)}
+          >
+            <ArrowUpCircle {...ICON} />
+          </button>
+        )}
         {link && (
           <a
             className="icon-btn"
@@ -408,6 +560,7 @@ function Card({ container: c, machine, busy, canAct, link, now }: CardProps) {
           <button
             type="button"
             className="icon-btn"
+            disabled={isUpdating}
             aria-label={`Shell in ${c.label}`}
             data-tip="Shell"
             onClick={() => openContainer(machine.id, c.id, "shell")}
@@ -419,7 +572,7 @@ function Card({ container: c, machine, busy, canAct, link, now }: CardProps) {
           <button
             type="button"
             className="icon-btn"
-            disabled={busy}
+            disabled={busy || isUpdating}
             aria-label={`Restart ${c.label}`}
             data-tip="Restart"
             onClick={() => act(machine.id, c, "restart")}
@@ -431,7 +584,7 @@ function Card({ container: c, machine, busy, canAct, link, now }: CardProps) {
           <button
             type="button"
             className="icon-btn"
-            disabled={busy}
+            disabled={busy || isUpdating}
             aria-label={`Stop ${c.label}`}
             data-tip="Stop"
             onClick={() => act(machine.id, c, "stop")}
@@ -443,7 +596,7 @@ function Card({ container: c, machine, busy, canAct, link, now }: CardProps) {
           <button
             type="button"
             className="icon-btn"
-            disabled={busy}
+            disabled={busy || isUpdating}
             aria-label={`Start ${c.label}`}
             data-tip="Start"
             onClick={() => act(machine.id, c, "start")}

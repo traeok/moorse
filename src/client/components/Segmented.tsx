@@ -1,7 +1,7 @@
 interface SegmentedProps<T extends string | number> {
   label: string;
   value: T;
-  options: { value: T; label: string; count?: number }[];
+  options: { value: T; label: string; count?: number; tone?: "update" | "warn" }[];
   onChange: (value: T) => void;
 }
 
@@ -24,7 +24,17 @@ export function Segmented<T extends string | number>({
         >
           {option.label}
           {option.count !== undefined && (
-            <span className="num ml-1.5 opacity-60">{option.count}</span>
+            <span
+              className={
+                option.tone === "update"
+                  ? "num ml-1.5 text-update"
+                  : option.tone === "warn"
+                    ? "num ml-1.5 text-warn"
+                    : "num ml-1.5 opacity-60"
+              }
+            >
+              {option.count}
+            </span>
           )}
         </button>
       ))}

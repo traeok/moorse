@@ -1,4 +1,4 @@
-import { ArrowRight, TriangleAlert } from "lucide-react";
+import { ArrowRight, ArrowUpCircle, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DashState, MachineState } from "../shared/types";
 import { MirrorChart } from "./charts/MirrorChart";
@@ -10,8 +10,8 @@ import { bytes, duration, percent, rangeWords, rate } from "./lib/format";
 import { useNow } from "./lib/hooks";
 import { diskShare, fullestDisk, type Peaks, sharedPeaks, troubled } from "./lib/machines";
 import { percentCeiling } from "./lib/series";
-import { containerStatus, machineStatus } from "./lib/status";
-import { openContainer, selectMachine } from "./store";
+import { containerStatus, hasUpdate, machineStatus } from "./lib/status";
+import { focusUpdates, openContainer, selectMachine } from "./store";
 import { ServicesTile } from "./tiles/ServicesTile";
 
 /** How many containers needing attention a card names before it just counts the rest. */
@@ -235,13 +235,29 @@ function Disk({ machine }: { machine: MachineState }) {
 function Containers({ machine }: { machine: MachineState }) {
   const { containers } = machine;
   const running = containers.filter((c) => c.state === "running").length;
+  const updates = containers.filter(hasUpdate).length;
   const issues = troubled(containers);
   const named = issues.slice(0, NAMED);
   return (
     <div>
-      <p className="num px-2 pb-1 text-[13px] text-ink-2">
-        {running} of {containers.length} containers running
-      </p>
+      <div className="flex items-center justify-between gap-2 px-2 pb-1 text-[13px] text-ink-2">
+        <p className="num truncate">
+          {running} of {containers.length} containers running
+        </p>
+        {updates > 0 && (
+          <button
+            type="button"
+            className="flex flex-none items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-update transition-colors hover:bg-raised"
+            data-tip={`Open ${machine.name} updates`}
+            onClick={() => focusUpdates(machine.id)}
+          >
+            <ArrowUpCircle size={13} strokeWidth={1.8} aria-hidden="true" />
+            <span className="num">
+              {updates} {updates === 1 ? "update" : "updates"}
+            </span>
+          </button>
+        )}
+      </div>
       {named.length > 0 && (
         <ul>
           {named.map((container) => {

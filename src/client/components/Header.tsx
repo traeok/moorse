@@ -1,10 +1,10 @@
-import { Lock, Moon, Sun } from "lucide-react";
+import { ArrowUpCircle, Lock, Moon, Sun } from "lucide-react";
 import { useEffect } from "react";
 import type { DashState } from "../../shared/types";
 import { rangeLabel } from "../lib/format";
 import { ALL_MACHINES } from "../lib/machines";
-import { containerStatus, machineStatus } from "../lib/status";
-import { selectMachine, setRange, toggleTheme, useStore } from "../store";
+import { containerStatus, hasUpdate, machineStatus } from "../lib/status";
+import { focusUpdates, selectMachine, setRange, toggleTheme, useStore } from "../store";
 import { Glyph } from "./Glyph";
 import { Segmented } from "./Segmented";
 
@@ -55,6 +55,7 @@ export function Header({ dash, machineId }: { dash: DashState; machineId: string
   const containers = dash.machines.flatMap((m) => m.containers);
   const running = containers.filter((c) => c.state === "running").length;
   const troubled = containers.filter((c) => containerStatus(c).attention).length;
+  const updates = containers.filter(hasUpdate).length;
   const up = dash.services.filter((s) => s.status === "up").length;
   const down = dash.services.filter((s) => s.status === "down").length;
 
@@ -113,6 +114,19 @@ export function Header({ dash, machineId }: { dash: DashState; machineId: string
                 {running} of {containers.length} running
               </span>
             </span>
+          )}
+          {updates > 0 && (
+            <button
+              type="button"
+              className="flex items-center gap-1.5 rounded-lg px-2 py-0.5 -mx-2 text-update transition-colors hover:bg-raised"
+              data-tip={`View ${updates} available container ${updates === 1 ? "update" : "updates"}`}
+              onClick={() => focusUpdates()}
+            >
+              <ArrowUpCircle size={14} strokeWidth={1.8} aria-hidden="true" />
+              <span className="num font-medium">
+                {updates} {updates === 1 ? "update" : "updates"}
+              </span>
+            </button>
           )}
           {dash.services.length > 0 && (
             <span className="flex items-center gap-1.5">

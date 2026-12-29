@@ -25,6 +25,40 @@ const HEALTHS: readonly string[] = ["healthy", "unhealthy", "starting"] satisfie
 const isHealth = (value: string | null): value is Health =>
   value === null || HEALTHS.includes(value);
 
+const imageUpdateStatus = z.enum([
+  "unknown",
+  "checking",
+  "up-to-date",
+  "available",
+  "pinned",
+  "local",
+  "error",
+]);
+
+const containerUpdateInfo = z.object({
+  status: imageUpdateStatus,
+  localDigest: maybeText,
+  remoteDigest: maybeText,
+  checkedAt: maybeNumber,
+  error: maybeText,
+});
+
+const containerUpdatePhase = z.enum([
+  "pulling",
+  "stopping",
+  "recreating",
+  "starting",
+  "done",
+  "failed",
+]);
+
+const updatesState = z.object({
+  enabled: z.boolean(),
+  checking: z.boolean(),
+  lastCheckedAt: maybeNumber,
+  updating: z.record(text, containerUpdatePhase),
+});
+
 const container = z.object({
   id: text,
   name: text,
@@ -56,6 +90,8 @@ const container = z.object({
   // Network history came later. A moorse from before then sends none, which reads as none yet.
   netRxHistory: z.array(number).default(() => []),
   netTxHistory: z.array(number).default(() => []),
+  // Image update checks came later. Older agents send none.
+  update: containerUpdateInfo.nullable().default(null),
 });
 
 const composeAction = z.enum(["deploy", "update", "stop", "down"]);
@@ -145,6 +181,13 @@ const agentState = z.object({
   // Compose stacks came later. A moorse from before then sends none.
   stacks: z.array(stackSummary).default(() => []),
   canCreateStack: z.boolean().default(false),
+  // Image update checks came later. Older agents report updates disabled.
+  updates: updatesState.default(() => ({
+    enabled: false,
+    checking: false,
+    lastCheckedAt: null,
+    updating: {},
+  })),
 });
 
 // The schema and the type have to describe the same thing. When they do not, one of these

@@ -83,6 +83,58 @@ export interface PortMapping {
   proto: "tcp" | "udp";
 }
 
+export type ImageUpdateStatus =
+  | "unknown"
+  | "checking"
+  | "up-to-date"
+  | "available"
+  | "pinned"
+  | "local"
+  | "error";
+
+export interface ContainerUpdateInfo {
+  status: ImageUpdateStatus;
+  /** Local manifest digest (e.g. "sha256:..."), when known. */
+  localDigest: string | null;
+  /** Remote manifest digest from the registry, when known. */
+  remoteDigest: string | null;
+  /** Epoch milliseconds of the last check attempt. */
+  checkedAt: number | null;
+  /** Human-readable reason when status is "error". */
+  error: string | null;
+}
+
+export type ContainerUpdatePhase =
+  | "pulling"
+  | "stopping"
+  | "recreating"
+  | "starting"
+  | "done"
+  | "failed";
+
+export interface UpdatesState {
+  /** Whether update checking is enabled on this machine. */
+  enabled: boolean;
+  /** True while an update check sweep is currently running. */
+  checking: boolean;
+  /** Epoch milliseconds of the last completed check sweep, if any. */
+  lastCheckedAt: number | null;
+  /** Containers currently being updated, keyed by container id. */
+  updating: Record<string, ContainerUpdatePhase>;
+}
+
+export interface ContainerUpdateResult {
+  ok: boolean;
+  /** New container id after recreation (or existing id if unchanged). */
+  containerId: string;
+  /** How the update was executed. */
+  method: "compose" | "docker" | "demo";
+  /** Summary of the completed update. */
+  message: string;
+  /** Progress lines recorded during the update. */
+  lines: string[];
+}
+
 export interface ContainerInfo {
   id: string;
   /** The Docker name, without the leading slash. */
@@ -123,6 +175,8 @@ export interface ContainerInfo {
   /** Bytes per second, a reading at the same index in both. */
   netRxHistory: number[];
   netTxHistory: number[];
+  /** Image update check state, or null when not checked / disabled. */
+  update: ContainerUpdateInfo | null;
 }
 
 export interface MachineInfo {
@@ -216,6 +270,8 @@ export interface MachineState {
   stacks: StackSummary[];
   /** Whether new stacks can be created on this machine. */
   canCreateStack: boolean;
+  /** Container image update check state and in-flight updates. */
+  updates: UpdatesState;
 }
 
 export type ServiceStatus = "up" | "down" | "pending";
@@ -296,6 +352,7 @@ export type StreamEvent =
     }
   | { type: "ctr"; id: string; docker: DockerStatus; containers: ContainerInfo[] }
   | { type: "stacks"; id: string; stacks: StackSummary[]; canCreateStack: boolean }
+  | { type: "updates"; id: string; updates: UpdatesState }
   | { type: "status"; id: string; online: boolean; error: string | null }
   | { type: "svc"; service: ServiceState };
 

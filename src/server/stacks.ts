@@ -18,6 +18,7 @@ import type {
   ComposeFileKind,
   ComposeRun,
   ComposeRunLine,
+  ContainerUpdatePhase,
   StackDetail,
   StackEnvResponse,
   StackSummary,
@@ -507,6 +508,85 @@ export class StackManager {
     await this.refresh();
     this.onChange();
     return this.detail(name);
+  }
+
+  /** Whether a single service inside `name` can be updated via `docker compose`. */
+  canUpdateService(name: string): boolean {
+    const stack = this.stacks.get(name);
+    return Boolean(stack?.editable && stack.dir && stack.file && !stack.self);
+  }
+
+  /** Pulls and recreates one Compose service without touching sibling services. */
+  async updateService(
+    name: string,
+    service: string,
+    options: {
+      onPhase?: (phase: ContainerUpdatePhase) => void;
+      onLine?: (line: string) => void;
+    } = {},
+  ): Promise<{ ok: boolean; lines: string[]; error?: string }> {
+    const stack = this.requireStack(name);
+    if (!stack.editable || !stack.dir || !stack.file) {
+      throw new StackForbiddenError(stack.reason ?? `Stack "${name}" cannot be managed here`);
+    }
+    if (stack.self) {
+      throw new StackForbiddenError("That stack contains the container running this dashboard");
+    }
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(service)) {
+      throw new StackValidationError(`Invalid Compose service name "${service}"`);
+    }
+    if (this.busy.has(name)) {
+      throw new StackConflictError(`Stack "${name}" is already running ${this.busy.get(name)}`);
+    }
+
+    const lines: string[] = [];
+    const record = (text: string) => {
+      lines.push(text);
+      if (lines.length > 200) lines.splice(0, lines.length - 200);
+      options.onLine?.(text);
+    };
+
+    const steps: { phase: ContainerUpdatePhase; display: string; args: string[] }[] = [
+      {
+        phase: "pulling",
+        display: `docker compose pull ${service}`,
+        args: ["-f", stack.file, "pull", service],
+      },
+      {
+        phase: "recreating",
+        display: `docker compose up --detach --no-deps ${service}`,
+        args: ["-f", stack.file, "up", "--detach", "--no-deps", service],
+      },
+    ];
+
+    this.busy.set(name, "update");
+    this.onChange();
+    try {
+      for (const step of steps) {
+        options.onPhase?.(step.phase);
+        record(`$ ${step.display}`);
+        const result = await this.runner(step.args, {
+          cwd: stack.dir,
+          env: { ...process.env, COMPOSE_PROJECT_NAME: name },
+          onLine: (_stream, line) => record(line),
+        });
+        if (result.exitCode !== 0) {
+          return {
+            ok: false,
+            lines,
+            error: `Command failed (exit ${result.exitCode ?? "?"}): ${step.display}`,
+          };
+        }
+      }
+      return { ok: true, lines };
+    } catch (error) {
+      const message = errorMessage(error);
+      record(message);
+      return { ok: false, lines, error: message };
+    } finally {
+      this.busy.delete(name);
+      this.onChange();
+    }
   }
 
   /** Runs a Docker Compose lifecycle action and records live streaming output. */

@@ -51,6 +51,7 @@ containers:
   #     moorse.group: Media
   #     moorse.hide: "true"
   #     moorse.alerts: "false"   # never alert about this one
+  #     moorse.updates: "false"  # skip image update checks for this one
   #
   # What is written here wins over labels. A url can be any address but one that
   # runs script (javascript:, data:, vbscript:): refused here, ignored on a label.
@@ -101,6 +102,11 @@ services: []
 # Leave unset to discover stacks from running containers' Compose labels only.
 # stacks:
 #   dir: /stacks
+
+# Periodic checks against container registries for newer image digests.
+updates:
+  enabled: true
+  interval: 6h # 15m to 7d
 
 # Starting, stopping and restarting containers from the dashboard.
 actions:

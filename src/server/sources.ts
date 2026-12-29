@@ -5,6 +5,7 @@ import type {
   ComposeRun,
   ContainerAction,
   ContainerInfo,
+  ContainerUpdateResult,
   DockerStatus,
   FsUsage,
   LogLine,
@@ -14,6 +15,7 @@ import type {
   StackEnvResponse,
   StackSummary,
   SystemSample,
+  UpdatesState,
 } from "../shared/types";
 import { readAgentState } from "./agent-state";
 import type { Config, Env, MachineConfig } from "./config";
@@ -23,6 +25,7 @@ import type { ShellOptions, ShellSession } from "./shell";
 import { StackManager } from "./stacks";
 import { LinuxSystemReader, type VitalsReader } from "./system";
 import { DarwinSystemReader } from "./system-darwin";
+import { ContainerUpdateManager } from "./updates";
 import { errorMessage, every, log } from "./util";
 
 /** While Docker is not answering it is asked this often: what the alert engine is told must never be more than a few seconds old. */
@@ -32,6 +35,7 @@ export type SourceEvent =
   | { type: "sys"; info: MachineInfo | null; sample: SystemSample; fs: FsUsage[] }
   | { type: "ctr"; docker: DockerStatus; containers: ContainerInfo[] }
   | { type: "stacks"; stacks: StackSummary[]; canCreateStack: boolean }
+  | { type: "updates"; updates: UpdatesState }
   | { type: "status"; online: boolean; error: string | null };
 
 export interface LogOptions {
@@ -45,6 +49,8 @@ export interface MachineSource {
   start(emit: (event: SourceEvent) => void): void;
   stop(): void;
   action(containerId: string, action: ContainerAction): Promise<void>;
+  checkUpdates(containerId?: string): Promise<void>;
+  updateContainer(containerId: string): Promise<ContainerUpdateResult>;
   logs(containerId: string, options: LogOptions): AsyncGenerator<LogLine[]>;
   shell(containerId: string, options: ShellOptions): Promise<ShellSession>;
   stackDetail(name: string): Promise<StackDetail>;
@@ -63,6 +69,7 @@ export interface AgentState {
   containers: ContainerInfo[];
   stacks: StackSummary[];
   canCreateStack: boolean;
+  updates: UpdatesState;
 }
 
 function createSystemReader(root: string, mounts?: string[]): VitalsReader {
@@ -76,6 +83,7 @@ export class LocalSource implements MachineSource {
   private readonly system: VitalsReader;
   private readonly docker: DockerClient;
   private readonly stacks: StackManager;
+  private readonly updates: ContainerUpdateManager;
   private collector: ContainerCollector | null = null;
   private stops: (() => void)[] = [];
   private emit: (event: SourceEvent) => void = () => {};
@@ -86,6 +94,10 @@ export class LocalSource implements MachineSource {
   private dockerDownSince = 0;
   /** Asks a Docker that is not answering again, whatever the container loop's interval. */
   private dockerRetry: ReturnType<typeof setTimeout> | undefined;
+  private initialCheckTimer: ReturnType<typeof setTimeout> | undefined;
+  private initialCheckScheduled = false;
+  private lastDocker: DockerStatus = { available: false, error: null };
+  private lastContainers: ContainerInfo[] = [];
   private pollingContainers = false;
   private stopped = false;
 
@@ -106,11 +118,23 @@ export class LocalSource implements MachineSource {
         });
       }
     });
+    this.updates = new ContainerUpdateManager(this.docker, config.updates.enabled, () => {
+      if (this.stopped) return;
+      this.emit({ type: "updates", updates: this.updates.state() });
+      if (this.lastDocker.available && this.lastContainers.length > 0) {
+        this.emit({
+          type: "ctr",
+          docker: this.lastDocker,
+          containers: this.attachUpdates(this.lastContainers),
+        });
+      }
+    });
   }
 
   start(emit: (event: SourceEvent) => void): void {
     this.emit = emit;
     const interval = this.config.sample.interval;
+    this.emit({ type: "updates", updates: this.updates.state() });
 
     void (async () => {
       const selfId = await detectSelfId();
@@ -124,15 +148,26 @@ export class LocalSource implements MachineSource {
         every(Math.max(interval * 2, 4000), () => this.pollContainers()),
         every(600_000, () => this.refreshInfo()),
       );
+      if (this.config.updates.enabled) {
+        this.stops.push(every(this.config.updates.interval, () => this.checkUpdates(), false));
+      }
     })();
   }
 
   stop(): void {
     this.stopped = true;
     clearTimeout(this.dockerRetry);
+    clearTimeout(this.initialCheckTimer);
     for (const stop of this.stops) stop();
     this.stops = [];
     this.system.stop();
+  }
+
+  private attachUpdates(containers: ContainerInfo[]): ContainerInfo[] {
+    return containers.map((container) => ({
+      ...container,
+      update: this.updates.forContainer(container.id),
+    }));
   }
 
   private async refreshInfo(): Promise<void> {
@@ -170,7 +205,20 @@ export class LocalSource implements MachineSource {
       if (this.stopped) return;
       this.dockerDownSince = 0;
       clearTimeout(this.dockerRetry);
-      this.emit({ type: "ctr", docker: { available: true, error: null }, containers });
+      this.updates.prune(new Set(containers.map((c) => c.id)));
+      this.lastDocker = { available: true, error: null };
+      this.lastContainers = containers;
+      this.emit({
+        type: "ctr",
+        docker: this.lastDocker,
+        containers: this.attachUpdates(containers),
+      });
+      if (this.config.updates.enabled && !this.initialCheckScheduled && containers.length > 0) {
+        this.initialCheckScheduled = true;
+        this.initialCheckTimer = setTimeout(() => {
+          if (!this.stopped) void this.checkUpdates();
+        }, 3000);
+      }
       const stacks = await this.stacks.refresh(this.collector.composeProjects());
       if (!this.stopped) {
         this.emit({ type: "stacks", stacks, canCreateStack: this.stacks.canCreateStack });
@@ -183,7 +231,9 @@ export class LocalSource implements MachineSource {
       clearTimeout(this.dockerRetry);
       this.dockerRetry = setTimeout(() => void this.pollContainers(true), DOCKER_RETRY_MS);
       const message = error instanceof DockerError ? error.message : errorMessage(error);
-      this.emit({ type: "ctr", docker: { available: false, error: message }, containers: [] });
+      this.lastDocker = { available: false, error: message };
+      this.lastContainers = [];
+      this.emit({ type: "ctr", docker: this.lastDocker, containers: [] });
       const stacks = await this.stacks.refresh([]);
       if (!this.stopped) {
         this.emit({ type: "stacks", stacks, canCreateStack: this.stacks.canCreateStack });
@@ -197,6 +247,27 @@ export class LocalSource implements MachineSource {
     await this.docker.action(containerId, action);
     this.dockerDownSince = 0;
     void this.pollContainers();
+  }
+
+  async checkUpdates(containerId?: string): Promise<void> {
+    if (!this.collector) return;
+    const targets = this.collector.updateTargets();
+    if (containerId) {
+      const target = targets.find((t) => t.id === containerId);
+      if (!target) return;
+      await this.updates.checkOne(target);
+      return;
+    }
+    await this.updates.checkAll(targets);
+  }
+
+  async updateContainer(containerId: string): Promise<ContainerUpdateResult> {
+    const target = this.collector?.updateTargets().find((t) => t.id === containerId);
+    if (!target) throw new Error("No such container");
+    const result = await this.updates.updateContainer(target, this.stacks);
+    this.dockerDownSince = 0;
+    await this.pollContainers();
+    return result;
   }
 
   logs(containerId: string, options: LogOptions): AsyncGenerator<LogLine[]> {
@@ -226,7 +297,11 @@ export class LocalSource implements MachineSource {
   async runStackAction(name: string, action: ComposeAction): Promise<ComposeRun> {
     const run = await this.stacks.run(name, action);
     this.dockerDownSince = 0;
-    void this.pollContainers();
+    await this.pollContainers();
+    if (action === "update" && run.status === "done" && this.config.updates.enabled) {
+      const members = (this.collector?.updateTargets() ?? []).filter((t) => t.project === name);
+      for (const member of members) void this.updates.checkOne(member);
+    }
     return run;
   }
 }
@@ -308,6 +383,7 @@ export class RemoteSource implements MachineSource {
         stacks: state.stacks,
         canCreateStack: state.canCreateStack,
       });
+      this.emit({ type: "updates", updates: state.updates });
     } catch (error) {
       // Stopped while the request was out: whatever came of it is not to be reported.
       if (this.stopped) return;
@@ -351,6 +427,28 @@ export class RemoteSource implements MachineSource {
     );
     if (!response.ok) throw new Error(await failureText(response));
     void this.poll();
+  }
+
+  async checkUpdates(containerId?: string): Promise<void> {
+    const response = await fetch(`${this.base}/api/agent/updates/check`, {
+      method: "POST",
+      headers: { ...this.headers(), "content-type": "application/json" },
+      body: JSON.stringify(containerId ? { containerId } : {}),
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (!response.ok) throw new Error(await failureText(response));
+    await this.poll();
+  }
+
+  async updateContainer(containerId: string): Promise<ContainerUpdateResult> {
+    const response = await fetch(
+      `${this.base}/api/agent/containers/${encodeURIComponent(containerId)}/update`,
+      { method: "POST", headers: this.headers(), signal: AbortSignal.timeout(300_000) },
+    );
+    if (!response.ok) throw new Error(await failureText(response));
+    const result = (await response.json()) as ContainerUpdateResult;
+    await this.poll();
+    return result;
   }
 
   async *logs(containerId: string, options: LogOptions): AsyncGenerator<LogLine[]> {

@@ -5,6 +5,7 @@ import type {
   ComposeRun,
   ContainerAction,
   ContainerInfo,
+  ContainerUpdateResult,
   DashState,
   MachineState,
   StackDetail,
@@ -12,10 +13,12 @@ import type {
   StreamEvent,
 } from "../shared/types";
 import { withHistory, withSample } from "./lib/history";
-import { resolveView } from "./lib/machines";
+import { ALL_MACHINES, resolveView } from "./lib/machines";
+import { hasUpdate } from "./lib/status";
 
 export type Connection = "connecting" | "live" | "lost";
 export type Theme = "dark" | "light";
+export type ContainerFilter = "all" | "running" | "stopped" | "issues" | "updates";
 
 export interface Toast {
   id: number;
@@ -50,6 +53,12 @@ export interface Store {
   openTab: SheetTab;
   /** The Compose stack whose sheet is open (or being created). */
   openStack: OpenStackState | null;
+  /** Active filter in the Containers tile. */
+  containerFilter: ContainerFilter;
+  /** Machine id -> active "Update all" batch progress. */
+  updatingAll: Record<string, { current: number; total: number }>;
+  /** Container id -> most recent update output, shown in the container sheet. */
+  updateResults: Record<string, ContainerUpdateResult>;
 }
 
 const listeners = new Set<() => void>();
@@ -81,6 +90,9 @@ let store: Store = {
   open: null,
   openTab: "logs",
   openStack: null,
+  containerFilter: "all",
+  updatingAll: {},
+  updateResults: {},
 };
 
 function set(patch: Partial<Store>): void {
@@ -144,6 +156,12 @@ function apply(event: StreamEvent): void {
         ...machine,
         stacks: event.stacks,
         canCreateStack: event.canCreateStack,
+      }));
+      break;
+    case "updates":
+      patchMachine(event.id, (machine) => ({
+        ...machine,
+        updates: event.updates,
       }));
       break;
     case "status":
@@ -249,6 +267,31 @@ export function openNewStack(machineId: string): void {
 
 export function closeStack(): void {
   set({ openStack: null });
+}
+
+export function setContainerFilter(containerFilter: ContainerFilter): void {
+  set({ containerFilter });
+}
+
+/** Switches to a machine with available updates (when needed) and activates the Updates filter. */
+export function focusUpdates(targetMachineId?: string): void {
+  const { dash, machineId } = store;
+  if (!dash) return;
+  let nextMachine = targetMachineId ?? machineId;
+  const current = dash.machines.find((m) => m.id === nextMachine);
+  if (
+    !targetMachineId &&
+    (nextMachine === ALL_MACHINES || !current || !current.containers.some(hasUpdate))
+  ) {
+    const withUpdates = dash.machines.find((m) => m.containers.some(hasUpdate));
+    if (withUpdates) nextMachine = withUpdates.id;
+  }
+  if (nextMachine && nextMachine !== machineId) {
+    save("machine", nextMachine);
+    set({ machineId: nextMachine, containerFilter: "updates" });
+  } else {
+    set({ containerFilter: "updates" });
+  }
 }
 
 let toastId = 0;
@@ -378,4 +421,77 @@ export async function runStackAction(
   if (ok) toast(`${COMPOSE_DONE[action]} ${stackName}`);
   else toast(`${stackName}: ${action} failed (exit ${run.exitCode ?? "?"})`, "bad");
   return run;
+}
+
+export async function checkUpdates(machineId: string, containerId?: string): Promise<void> {
+  try {
+    const response = await fetch(`/api/machines/${encodeURIComponent(machineId)}/updates/check`, {
+      method: "POST",
+      headers: { "x-moorse": "1", "content-type": "application/json" },
+      body: JSON.stringify(containerId ? { containerId } : {}),
+    });
+    if (!response.ok) throw new Error(await readApiError(response));
+    if (!containerId) toast("Checked for container updates");
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Request failed";
+    toast(`Could not check for updates: ${reason}`, "bad");
+  }
+}
+
+export async function updateContainer(
+  machineId: string,
+  container: Pick<ContainerInfo, "id" | "label">,
+  options: { silent?: boolean } = {},
+): Promise<ContainerUpdateResult | null> {
+  try {
+    const response = await fetch(
+      `/api/machines/${encodeURIComponent(machineId)}/containers/${encodeURIComponent(container.id)}/update`,
+      { method: "POST", headers: { "x-moorse": "1" } },
+    );
+    if (!response.ok) throw new Error(await readApiError(response));
+    const result = (await response.json()) as ContainerUpdateResult;
+    const wasOpen = store.open === `${machineId}/${container.id}`;
+    const updateResults = { ...store.updateResults, [result.containerId]: result };
+    if (wasOpen && result.containerId !== container.id) {
+      set({ open: `${machineId}/${result.containerId}`, updateResults });
+    } else {
+      set({ updateResults });
+    }
+    if (!options.silent) toast(result.message || `Updated ${container.label}`);
+    return result;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Request failed";
+    toast(`Could not update ${container.label}: ${reason}`, "bad");
+    return null;
+  }
+}
+
+export async function updateAllContainers(machineId: string): Promise<void> {
+  if (store.updatingAll[machineId]) return;
+  const machine = store.dash?.machines.find((m) => m.id === machineId);
+  if (!machine) return;
+  const targets = machine.containers.filter((c) => hasUpdate(c) && !c.self);
+  if (targets.length === 0) return;
+
+  let succeeded = 0;
+  try {
+    for (const [index, target] of targets.entries()) {
+      set({
+        updatingAll: {
+          ...store.updatingAll,
+          [machineId]: { current: index + 1, total: targets.length },
+        },
+      });
+      const result = await updateContainer(machineId, target, { silent: true });
+      if (result?.ok) succeeded++;
+    }
+    if (succeeded === targets.length) {
+      toast(`Updated ${succeeded} ${succeeded === 1 ? "container" : "containers"}`);
+    } else if (succeeded > 0) {
+      toast(`Updated ${succeeded} of ${targets.length} containers`, "bad");
+    }
+  } finally {
+    const { [machineId]: _, ...updatingAll } = store.updatingAll;
+    set({ updatingAll });
+  }
 }

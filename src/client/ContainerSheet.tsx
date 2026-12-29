@@ -1,29 +1,55 @@
 import clsx from "clsx";
 import {
   ArrowDown,
+  ArrowUpCircle,
   ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronUp,
   Maximize2,
   Minimize2,
   Pause,
   Play,
+  RefreshCw,
   RotateCw,
   Square,
   Terminal,
   X,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ContainerInfo, LogLine, MachineState } from "../shared/types";
+import type {
+  ContainerInfo,
+  ContainerUpdatePhase,
+  ContainerUpdateResult,
+  LogLine,
+  MachineState,
+} from "../shared/types";
 import type { ShellStatus } from "./ContainerShell";
 import { MirrorChart } from "./charts/MirrorChart";
 import { TimeChart } from "./charts/TimeChart";
 import { Avatar } from "./components/Avatar";
 import { Glyph } from "./components/Glyph";
 import { Segmented } from "./components/Segmented";
-import { bytes, clock, duration, percent, rate } from "./lib/format";
+import { bytes, clock, duration, percent, rate, shortDuration } from "./lib/format";
 import { useNow } from "./lib/hooks";
 import { niceByteCeiling, summarize } from "./lib/series";
-import { containerLink, containerStatus, portUrl } from "./lib/status";
-import { act, closeContainer, openStack, type SheetTab, useStore } from "./store";
+import {
+  containerLink,
+  containerStatus,
+  hasUpdate,
+  portUrl,
+  shortDigest,
+  updatePhaseLabel,
+} from "./lib/status";
+import {
+  act,
+  checkUpdates,
+  closeContainer,
+  openStack,
+  type SheetTab,
+  updateContainer,
+  useStore,
+} from "./store";
 
 const ContainerShell = lazy(() => import("./ContainerShell"));
 
@@ -128,6 +154,9 @@ function Details({
 }: DetailsProps) {
   const now = useNow(30_000);
   const busy = useStore((s) => s.pending[c.id] !== undefined);
+  const updatingPhase = machine.updates.updating[c.id];
+  const isUpdating = updatingPhase !== undefined;
+  const lastUpdate = useStore((s) => s.updateResults[c.id]);
   const status = containerStatus(c);
   const up = c.state === "running" || c.state === "restarting" || c.state === "paused";
   const running = c.state === "running";
@@ -137,6 +166,8 @@ function Details({
   const [shellOpened, setShellOpened] = useState(initialTab === "shell");
   const [shellAttempt, setShellAttempt] = useState(0);
   const [shellStatus, setShellStatus] = useState<ShellStatus>({ state: "connecting" });
+  const editableStack =
+    c.project !== null && machine.stacks.some((s) => s.name === c.project && s.editable && !s.self);
 
   // If the viewer loses permission (config reload), fall back to logs.
   const activeTab: SheetTab = canAct ? tab : "logs";
@@ -170,9 +201,12 @@ function Details({
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[18px] leading-6 font-medium">{c.label}</h2>
           <div className="flex items-center gap-1.5 text-[13px] text-ink-2">
-            <Glyph shape={busy ? "busy" : status.shape} tone={status.tone} />
-            {status.label}
-            {since && <span className="text-ink-3">· {since}</span>}
+            <Glyph
+              shape={busy || isUpdating ? "busy" : status.shape}
+              tone={isUpdating ? "update" : status.tone}
+            />
+            {isUpdating ? updatePhaseLabel(updatingPhase) : status.label}
+            {since && !isUpdating && <span className="text-ink-3">· {since}</span>}
             <span className="text-ink-3">· {machine.name}</span>
           </div>
         </div>
@@ -189,6 +223,19 @@ function Details({
 
       {!expanded && (
         <>
+          {(isUpdating || hasUpdate(c) || lastUpdate) && (
+            <UpdateBanner
+              machineId={machine.id}
+              container={c}
+              canAct={canAct}
+              busy={busy}
+              updatingPhase={updatingPhase}
+              lastUpdate={lastUpdate}
+              viaCompose={editableStack}
+              now={now}
+            />
+          )}
+
           <div className="flex flex-wrap gap-2 px-5 pt-4">
             {link && (
               <a className="btn btn-primary" href={link} target="_blank" rel="noreferrer">
@@ -200,7 +247,7 @@ function Details({
               <button
                 type="button"
                 className="btn"
-                disabled={busy}
+                disabled={busy || isUpdating}
                 onClick={() => act(machine.id, c, "restart")}
               >
                 <RotateCw {...ICON} />
@@ -211,7 +258,7 @@ function Details({
               <button
                 type="button"
                 className="btn"
-                disabled={busy}
+                disabled={busy || isUpdating}
                 onClick={() => act(machine.id, c, "stop")}
               >
                 <Square {...ICON} />
@@ -222,7 +269,7 @@ function Details({
               <button
                 type="button"
                 className="btn"
-                disabled={busy}
+                disabled={busy || isUpdating}
                 onClick={() => act(machine.id, c, "pause")}
               >
                 <Pause {...ICON} />
@@ -233,7 +280,7 @@ function Details({
               <button
                 type="button"
                 className="btn"
-                disabled={busy}
+                disabled={busy || isUpdating}
                 onClick={() => act(machine.id, c, "unpause")}
               >
                 <Play {...ICON} />
@@ -244,7 +291,7 @@ function Details({
               <button
                 type="button"
                 className="btn"
-                disabled={busy}
+                disabled={busy || isUpdating}
                 onClick={() => act(machine.id, c, "start")}
               >
                 <Play {...ICON} />
@@ -259,10 +306,11 @@ function Details({
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 px-5 pt-4 text-[13px] leading-5">
             {facts.map(([name, value]) => {
               const stackMatch = name === "Project" && machine.stacks.some((s) => s.name === value);
+              const isImage = name === "Image";
               return (
                 <div key={name} className="contents">
                   <dt className="text-ink-3">{name}</dt>
-                  <dd className="truncate font-mono text-[12px] text-ink-2">
+                  <dd className="min-w-0 font-mono text-[12px] text-ink-2">
                     {stackMatch ? (
                       <button
                         type="button"
@@ -273,8 +321,19 @@ function Details({
                         {value}
                         <ArrowUpRight size={12} strokeWidth={1.6} aria-hidden="true" />
                       </button>
+                    ) : isImage ? (
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="min-w-0 truncate">{value}</span>
+                        <ImageUpdateTag
+                          container={c}
+                          machineId={machine.id}
+                          canCheck={canAct && machine.updates.enabled && !isUpdating}
+                          checkingAll={machine.updates.checking}
+                          now={now}
+                        />
+                      </div>
                     ) : (
-                      value
+                      <span className="block truncate">{value}</span>
                     )}
                   </dd>
                 </div>
@@ -361,6 +420,208 @@ export function containerFacts(c: ContainerInfo, networkCard: boolean): [string,
 
 function networkRates(rx: number, tx: number): string {
   return `${rate(rx)} down · ${rate(tx)} up`;
+}
+
+interface UpdateBannerProps {
+  machineId: string;
+  container: ContainerInfo;
+  canAct: boolean;
+  busy: boolean;
+  updatingPhase: ContainerUpdatePhase | undefined;
+  lastUpdate: ContainerUpdateResult | undefined;
+  viaCompose: boolean;
+  now: number;
+}
+
+/** Contextual banner inside the container sheet for available, active, or recently completed updates. */
+export function UpdateBanner({
+  machineId,
+  container: c,
+  canAct,
+  busy,
+  updatingPhase,
+  lastUpdate,
+  viaCompose,
+  now,
+}: UpdateBannerProps) {
+  const [showOutput, setShowOutput] = useState(false);
+  const isUpdating = updatingPhase !== undefined;
+  const available = hasUpdate(c);
+  const local = shortDigest(c.update?.localDigest);
+  const remote = shortDigest(c.update?.remoteDigest);
+  const checkedAgo = c.update?.checkedAt
+    ? shortDuration(Math.max(0, now - c.update.checkedAt))
+    : null;
+
+  if (isUpdating) {
+    return (
+      <div className="mx-5 mt-4 flex items-center gap-2.5 px-3.5 py-2.5 update-banner">
+        <Glyph shape="busy" tone="update" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-medium text-update">{updatePhaseLabel(updatingPhase)}</p>
+          <p className="meta truncate">{c.image}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (available) {
+    const digestText = local && remote && local !== remote ? `${local} → ${remote}` : null;
+    const subtitle = [
+      digestText,
+      viaCompose ? "via Compose" : "pull & recreate",
+      checkedAgo && `checked ${checkedAgo} ago`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    return (
+      <div className="mx-5 mt-4 flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 update-banner">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <ArrowUpCircle
+            size={16}
+            strokeWidth={1.7}
+            aria-hidden="true"
+            className="mt-0.5 flex-none text-update"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] leading-5 font-medium text-ink">Update available</p>
+            <p className="meta truncate">{subtitle}</p>
+          </div>
+        </div>
+        {c.self ? (
+          <span className="meta flex-none">Runs this dashboard</span>
+        ) : (
+          canAct && (
+            <button
+              type="button"
+              className="btn btn-update h-8 gap-1.5 rounded-lg px-3 text-[12px]"
+              disabled={busy}
+              onClick={() => void updateContainer(machineId, c)}
+            >
+              <ArrowUpCircle size={14} strokeWidth={1.7} aria-hidden="true" />
+              Update
+            </button>
+          )
+        )}
+      </div>
+    );
+  }
+
+  if (!lastUpdate) return null;
+
+  return (
+    <div className="mx-5 mt-4 rounded-xl bg-raised px-3.5 py-2.5 ring-1 ring-inset ring-line">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 text-[13px] text-ink-2">
+          <Check size={15} strokeWidth={2} aria-hidden="true" className="flex-none text-good" />
+          <span className="truncate font-medium text-ink">{lastUpdate.message}</span>
+        </div>
+        {lastUpdate.lines.length > 0 && (
+          <button
+            type="button"
+            className="meta flex flex-none items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-raised-2 hover:text-ink"
+            onClick={() => setShowOutput((v) => !v)}
+          >
+            {showOutput ? "Hide output" : "Output"}
+            {showOutput ? (
+              <ChevronUp size={13} strokeWidth={1.6} aria-hidden="true" />
+            ) : (
+              <ChevronDown size={13} strokeWidth={1.6} aria-hidden="true" />
+            )}
+          </button>
+        )}
+      </div>
+      {showOutput && lastUpdate.lines.length > 0 && (
+        <pre className="mt-2 max-h-36 overflow-y-auto rounded-lg bg-page/60 p-2 font-mono text-[11px] leading-4 text-ink-2">
+          {lastUpdate.lines.join("\n")}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+interface ImageUpdateTagProps {
+  container: ContainerInfo;
+  machineId: string;
+  canCheck: boolean;
+  checkingAll: boolean;
+  now: number;
+}
+
+/** Inline image update status pill and on-demand check button beside the Image fact row. */
+export function ImageUpdateTag({
+  container: c,
+  machineId,
+  canCheck,
+  checkingAll,
+  now,
+}: ImageUpdateTagProps) {
+  const info = c.update;
+  const checking = info?.status === "checking" || checkingAll;
+  const checkedAgo = info?.checkedAt ? shortDuration(Math.max(0, now - info.checkedAt)) : null;
+  const local = shortDigest(info?.localDigest);
+
+  let label: string | null = null;
+  let tone = "text-ink-3";
+  let tip: string | undefined;
+
+  if (info?.status === "checking") {
+    label = "Checking…";
+    tone = "text-update";
+  } else if (info?.status === "available") {
+    label = "Update";
+    tone = "text-update";
+    tip = checkedAgo
+      ? `Newer image available · checked ${checkedAgo} ago`
+      : "Newer image available";
+  } else if (info?.status === "up-to-date") {
+    label = "Up to date";
+    tone = "text-good";
+    tip = [local && `Digest ${local}`, checkedAgo && `checked ${checkedAgo} ago`]
+      .filter(Boolean)
+      .join(" · ");
+  } else if (info?.status === "pinned") {
+    label = "Pinned";
+    tip = "Image is pinned to a fixed digest";
+  } else if (info?.status === "local") {
+    label = "Local";
+    tip = "Built locally (no registry digest)";
+  } else if (info?.status === "error") {
+    label = "Check failed";
+    tone = "text-warn";
+    tip = info.error ?? "Could not check registry";
+  }
+
+  return (
+    <span className="flex flex-none items-center gap-1 font-sans text-[11px]">
+      {label && (
+        <span
+          className={`rounded-md bg-raised px-1.5 py-0.5 leading-4 font-medium ${tone}`}
+          data-tip={tip}
+        >
+          {label}
+        </span>
+      )}
+      {canCheck && (
+        <button
+          type="button"
+          className="inline-grid h-5 w-5 place-items-center rounded-md text-ink-3 transition-colors hover:bg-raised-2 hover:text-ink disabled:opacity-40"
+          disabled={checking}
+          aria-label={`Check ${c.label} for updates`}
+          data-tip={checking ? "Checking…" : "Check for update"}
+          onClick={() => void checkUpdates(machineId, c.id)}
+        >
+          <RefreshCw
+            size={11}
+            strokeWidth={1.8}
+            aria-hidden="true"
+            className={checking ? "spin text-update" : undefined}
+          />
+        </button>
+      )}
+    </span>
+  );
 }
 
 interface UsageCardsProps {

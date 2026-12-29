@@ -37,6 +37,7 @@ const CONTAINER: ContainerInfo = {
   memHistory: [],
   netRxHistory: [],
   netTxHistory: [],
+  update: null,
 };
 
 const DOCKER = { available: true, error: null };

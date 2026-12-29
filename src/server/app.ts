@@ -203,6 +203,26 @@ export function createApp(hub: Hub, env: Env) {
     });
   });
 
+  app.post("/api/machines/:machine/updates/check", async (c) => {
+    assertCanMutate(c);
+    const body = (await c.req.json().catch(() => null)) as { containerId?: unknown } | null;
+    const containerId = typeof body?.containerId === "string" ? body.containerId : undefined;
+    await hub.checkUpdates(c.req.param("machine"), containerId);
+    c.header("cache-control", "no-store");
+    return c.json({ ok: true });
+  });
+
+  app.post("/api/machines/:machine/containers/:container/update", async (c) => {
+    assertCanMutate(c);
+    const result = await hub.updateContainer(c.req.param("machine"), c.req.param("container"));
+    log(
+      "info",
+      `updated ${c.req.param("container").slice(0, 12)} -> ${result.containerId.slice(0, 12)} on ${c.req.param("machine")} (${result.method})`,
+    );
+    c.header("cache-control", "no-store");
+    return c.json(result);
+  });
+
   app.post("/api/machines/:machine/containers/:container/:action", async (c) => {
     assertCanMutate(c);
 
@@ -365,6 +385,30 @@ export function createApp(hub: Hub, env: Env) {
     if (!state) throw new HttpError(404, "This moorse has no local machine");
     c.header("cache-control", "no-store");
     return c.json(state);
+  });
+
+  app.post("/api/agent/updates/check", async (c) => {
+    if (!actions.enabled) throw new HttpError(403, "Actions are turned off on that machine");
+    const machine = hub.localMachineId;
+    if (!machine) throw new HttpError(404, "This moorse has no local machine");
+    const body = (await c.req.json().catch(() => null)) as { containerId?: unknown } | null;
+    const containerId = typeof body?.containerId === "string" ? body.containerId : undefined;
+    await hub.checkUpdates(machine, containerId);
+    c.header("cache-control", "no-store");
+    return c.json({ ok: true });
+  });
+
+  app.post("/api/agent/containers/:container/update", async (c) => {
+    if (!actions.enabled) throw new HttpError(403, "Actions are turned off on that machine");
+    const machine = hub.localMachineId;
+    if (!machine) throw new HttpError(404, "This moorse has no local machine");
+    const result = await hub.updateContainer(machine, c.req.param("container"));
+    log(
+      "info",
+      `updated ${c.req.param("container").slice(0, 12)} -> ${result.containerId.slice(0, 12)} (via agent)`,
+    );
+    c.header("cache-control", "no-store");
+    return c.json(result);
   });
 
   app.post("/api/agent/containers/:container/:action", async (c) => {

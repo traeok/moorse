@@ -162,6 +162,8 @@ const OverrideSchema = z.strictObject({
   hide: z.boolean().optional(),
   /** Set to false to leave this container out of alerts. */
   alerts: z.boolean().optional(),
+  /** Set to false to skip image update checks for this container. */
+  updates: z.boolean().optional(),
 });
 
 const TILE_TYPES = [
@@ -207,6 +209,14 @@ const ConfigSchema = z.strictObject({
     .strictObject({
       /** Directory holding one subfolder per Compose stack (e.g. /stacks). */
       dir: optionalText,
+    })
+    .prefault({}),
+  updates: z
+    .strictObject({
+      /** Check container registries periodically for newer images. */
+      enabled: z.boolean().default(true),
+      /** How often to check for container image updates. */
+      interval: duration("6h", 15 * 60_000, 7 * 86_400_000),
     })
     .prefault({}),
   actions: z

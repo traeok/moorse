@@ -161,10 +161,25 @@ export interface ComposeProjectMeta {
   self: boolean;
 }
 
+export interface ContainerUpdateTarget {
+  id: string;
+  name: string;
+  label: string;
+  /** Image reference from Config.Image (or list Image), e.g. "jellyfin/jellyfin:10.11". */
+  imageRef: string;
+  /** Current local image sha256 ID used by the container, when known. */
+  imageId: string | null;
+  project: string | null;
+  service: string | null;
+  self: boolean;
+  updatesEnabled: boolean;
+}
+
 /** Lists containers and keeps the per-container state needed to turn counters into rates. */
 export class ContainerCollector {
   private tracked = new Map<string, Tracked>();
   private projects = new Map<string, ComposeProjectMeta>();
+  private targets: ContainerUpdateTarget[] = [];
   private readonly hidden: RegExp[];
 
   constructor(
@@ -255,6 +270,27 @@ export class ContainerCollector {
     }
     this.projects = nextProjects;
 
+    this.targets = visible.map((entry) => {
+      const item = this.tracked.get(entry.Id);
+      const labels = entry.Labels ?? {};
+      const name = (entry.Names[0] ?? entry.Id.slice(0, 12)).replace(/^\//, "");
+      const override = this.settings.overrides[name];
+      const imageRef = item?.inspect?.Config?.Image || entry.Image;
+      const imageId = item?.inspect?.Image || entry.ImageID || null;
+      return {
+        id: entry.Id,
+        name,
+        label: override?.name ?? labels["moorse.name"] ?? name,
+        imageRef,
+        imageId,
+        project: labels["com.docker.compose.project"] ?? null,
+        service: labels["com.docker.compose.service"] ?? null,
+        self: entry.Id === this.selfId,
+        updatesEnabled:
+          override?.updates !== undefined ? override.updates : labels["moorse.updates"] !== "false",
+      };
+    });
+
     return visible
       .map((entry) => this.describe(entry))
       .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
@@ -263,6 +299,11 @@ export class ContainerCollector {
   /** Compose projects discovered from the most recent Docker container poll. */
   composeProjects(): ComposeProjectMeta[] {
     return [...this.projects.values()];
+  }
+
+  /** Visible containers with image metadata needed for update checks and recreation. */
+  updateTargets(): ContainerUpdateTarget[] {
+    return this.targets;
   }
 
   private describe(entry: DockerListEntry): ContainerInfo {
@@ -306,6 +347,7 @@ export class ContainerCollector {
       memHistory: [],
       netRxHistory: [],
       netTxHistory: [],
+      update: null,
     };
   }
 

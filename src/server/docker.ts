@@ -15,6 +15,7 @@ export interface DockerListEntry {
   Id: string;
   Names: string[];
   Image: string;
+  ImageID?: string;
   State: string;
   Status: string;
   Created: number;
@@ -22,17 +23,70 @@ export interface DockerListEntry {
   Ports: { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }[] | null;
 }
 
+export interface DockerNetworkEndpoint {
+  Aliases?: string[] | null;
+  Links?: string[] | null;
+  IPAMConfig?: Record<string, unknown> | null;
+  DriverOpts?: Record<string, string> | null;
+  MacAddress?: string;
+  NetworkID?: string;
+  EndpointID?: string;
+  Gateway?: string;
+  IPAddress?: string;
+}
+
 export interface DockerInspect {
   Id: string;
+  Name?: string;
+  Image?: string;
   RestartCount?: number;
-  Config?: { Tty?: boolean };
+  Config?: {
+    Tty?: boolean;
+    Image?: string;
+    Hostname?: string;
+    Domainname?: string;
+    MacAddress?: string;
+    [key: string]: unknown;
+  };
+  HostConfig?: {
+    NetworkMode?: string;
+    AutoRemove?: boolean;
+    [key: string]: unknown;
+  };
+  NetworkSettings?: {
+    Networks?: Record<string, DockerNetworkEndpoint>;
+  };
   State?: {
+    Running?: boolean;
+    Restarting?: boolean;
     StartedAt?: string;
     FinishedAt?: string;
     ExitCode?: number;
     OOMKilled?: boolean;
     Health?: { Status?: string };
   };
+}
+
+export interface DockerImageInspect {
+  Id: string;
+  RepoTags?: string[] | null;
+  RepoDigests?: string[] | null;
+  Os?: string;
+  Architecture?: string;
+  Variant?: string;
+}
+
+export interface DockerDistribution {
+  Descriptor?: {
+    mediaType?: string;
+    digest?: string;
+    size?: number;
+  };
+  Platforms?: {
+    architecture?: string;
+    os?: string;
+    variant?: string;
+  }[];
 }
 
 export interface DockerStats {
@@ -246,6 +300,134 @@ export class DockerClient {
     const response = await this.request(`/containers/${checkId(id)}/${action}${query}`, {
       method: "POST",
       timeout: 30_000,
+    });
+    await response.body?.cancel();
+  }
+
+  async inspectImage(nameOrId: string): Promise<DockerImageInspect> {
+    return this.json<DockerImageInspect>(`/images/${encodeURIComponent(nameOrId)}/json`, 8000);
+  }
+
+  async distribution(ref: string): Promise<DockerDistribution> {
+    return this.json<DockerDistribution>(`/distribution/${encodeURIComponent(ref)}/json`, 15_000);
+  }
+
+  /**
+   * Pulls an image via `POST /images/create` and drains Docker's NDJSON progress
+   * stream, throwing if the daemon reports an error frame.
+   */
+  async pullImage(
+    fromImage: string,
+    tag: string,
+    onProgress?: (line: string) => void,
+  ): Promise<void> {
+    const query = new URLSearchParams({ fromImage, tag });
+    const response = await this.request(`/images/create?${query}`, {
+      method: "POST",
+      timeout: 300_000,
+    });
+    if (!response.body) return;
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    let lastStatus = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += value;
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const raw of lines) {
+          const trimmed = raw.trim();
+          if (!trimmed) continue;
+          let frame: {
+            status?: string;
+            id?: string;
+            error?: string;
+            errorDetail?: { message?: string };
+          };
+          try {
+            frame = JSON.parse(trimmed) as typeof frame;
+          } catch {
+            continue;
+          }
+          const err = frame.errorDetail?.message ?? frame.error;
+          if (err) throw new DockerError(err);
+          if (frame.status && onProgress) {
+            // Skip noisy per-byte layer progress frames; keep meaningful milestones.
+            const noisy = /^(Downloading|Extracting|Waiting|Verifying Checksum)$/i.test(
+              frame.status,
+            );
+            if (!noisy) {
+              const text = frame.id ? `${frame.id}: ${frame.status}` : frame.status;
+              if (text !== lastStatus) {
+                lastStatus = text;
+                onProgress(text);
+              }
+            }
+          }
+        }
+      }
+      const rest = buffer.trim();
+      if (rest) {
+        try {
+          const frame = JSON.parse(rest) as { error?: string; errorDetail?: { message?: string } };
+          const err = frame.errorDetail?.message ?? frame.error;
+          if (err) throw new DockerError(err);
+        } catch (error) {
+          if (error instanceof DockerError) throw error;
+        }
+      }
+    } finally {
+      reader.cancel().catch(() => {});
+    }
+  }
+
+  async renameContainer(id: string, name: string): Promise<void> {
+    const query = new URLSearchParams({ name });
+    const response = await this.request(`/containers/${checkId(id)}/rename?${query}`, {
+      method: "POST",
+      timeout: 15_000,
+    });
+    await response.body?.cancel();
+  }
+
+  async createContainer(
+    name: string,
+    body: Record<string, unknown>,
+  ): Promise<{ Id: string; Warnings?: string[] }> {
+    const query = new URLSearchParams({ name });
+    const response = await this.request(`/containers/create?${query}`, {
+      method: "POST",
+      timeout: 30_000,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return (await response.json()) as { Id: string; Warnings?: string[] };
+  }
+
+  async removeContainer(id: string, force = false): Promise<void> {
+    const query = force ? "?force=true" : "";
+    const response = await this.request(`/containers/${checkId(id)}${query}`, {
+      method: "DELETE",
+      timeout: 30_000,
+    });
+    await response.body?.cancel();
+  }
+
+  async connectNetwork(
+    network: string,
+    containerId: string,
+    endpointConfig?: Record<string, unknown>,
+  ): Promise<void> {
+    const response = await this.request(`/networks/${encodeURIComponent(network)}/connect`, {
+      method: "POST",
+      timeout: 15_000,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        Container: checkId(containerId),
+        ...(endpointConfig ? { EndpointConfig: endpointConfig } : {}),
+      }),
     });
     await response.body?.cancel();
   }

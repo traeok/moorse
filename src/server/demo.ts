@@ -6,6 +6,9 @@ import type {
   ContainerAction,
   ContainerInfo,
   ContainerState,
+  ContainerUpdateInfo,
+  ContainerUpdatePhase,
+  ContainerUpdateResult,
   FsUsage,
   GpuReading,
   Health,
@@ -79,6 +82,7 @@ interface DemoContainerSpec {
   health?: Health;
   exitCode?: number;
   net?: number;
+  hasUpdate?: boolean;
 }
 
 interface DemoGpuSpec {
@@ -187,6 +191,7 @@ export const DEMO_MACHINES: DemoMachineSpec[] = [
         url: link("jellyfin"),
         health: "healthy",
         net: 1_400_000,
+        hasUpdate: true,
       },
       {
         name: "immich-server",
@@ -291,6 +296,7 @@ export const DEMO_MACHINES: DemoMachineSpec[] = [
         mem: 190 * MB,
         ports: [[3001, 3000]],
         url: link("grafana"),
+        hasUpdate: true,
       },
       {
         name: "prometheus",
@@ -483,6 +489,7 @@ interface DemoContainer {
   cpu: Wander;
   mem: Wander;
   net: Wander;
+  update: ContainerUpdateInfo;
 }
 
 interface DemoStack {
@@ -629,6 +636,9 @@ export class DemoSource implements MachineSource {
   private burst = 0;
   private burstHeight = 0;
   private lift = 0;
+  private checkingUpdates = false;
+  private lastCheckedAt: number | null;
+  private updating = new Map<string, ContainerUpdatePhase>();
   private timers: ReturnType<typeof setInterval>[] = [];
   private emit: (event: SourceEvent) => void = () => {};
 
@@ -640,25 +650,39 @@ export class DemoSource implements MachineSource {
     this.rand = mulberry32(spec.seed);
     const now = Date.now();
     this.bootTime = now - spec.uptimeDays * 86_400_000;
+    this.lastCheckedAt = now - 14 * 60_000;
     this.cpu = new Wander(this.rand, spec.cpuMean, 1.1, 0.03);
     this.mem = new Wander(this.rand, spec.memMean, 0.004, 0.02);
     this.net = new Wander(this.rand, spec.netMean, spec.netMean * 0.09, 0.04);
     this.temp = new Wander(this.rand, spec.temp, 0.5, 0.1);
     this.gpu = spec.gpu ? new DemoGpu(spec.gpu, spec.seed + 1000) : null;
     this.coreBias = Array.from({ length: spec.info.cores }, () => 0.4 + this.rand() * 1.2);
-    this.containers = spec.containers.map((c, index) => ({
-      spec: c,
-      id: Array.from({ length: 64 }, () => Math.floor(this.rand() * 16).toString(16)).join(""),
-      state: c.state ?? "running",
-      health: c.health ?? null,
-      exitCode: c.exitCode ?? null,
-      startedAt: now - (0.2 + this.rand() * Math.min(spec.uptimeDays, 30)) * 86_400_000,
-      finishedAt: c.state === "exited" ? now - 6.4 * 3_600_000 : null,
-      restarts: index % 7 === 3 ? 2 : 0,
-      cpu: new Wander(this.rand, c.cpu, Math.max(0.03, c.cpu * 0.09), 0.08),
-      mem: new Wander(this.rand, c.mem, c.mem * 0.006, 0.03),
-      net: new Wander(this.rand, c.net ?? 4000, (c.net ?? 4000) * 0.15, 0.1),
-    }));
+    const hex64 = () =>
+      Array.from({ length: 64 }, () => Math.floor(this.rand() * 16).toString(16)).join("");
+    this.containers = spec.containers.map((c, index) => {
+      const localDigest = `sha256:${hex64()}`;
+      const remoteDigest = c.hasUpdate ? `sha256:${hex64()}` : localDigest;
+      return {
+        spec: c,
+        id: hex64(),
+        state: c.state ?? "running",
+        health: c.health ?? null,
+        exitCode: c.exitCode ?? null,
+        startedAt: now - (0.2 + this.rand() * Math.min(spec.uptimeDays, 30)) * 86_400_000,
+        finishedAt: c.state === "exited" ? now - 6.4 * 3_600_000 : null,
+        restarts: index % 7 === 3 ? 2 : 0,
+        cpu: new Wander(this.rand, c.cpu, Math.max(0.03, c.cpu * 0.09), 0.08),
+        mem: new Wander(this.rand, c.mem, c.mem * 0.006, 0.03),
+        net: new Wander(this.rand, c.net ?? 4000, (c.net ?? 4000) * 0.15, 0.1),
+        update: {
+          status: c.hasUpdate ? "available" : "up-to-date",
+          localDigest,
+          remoteDigest,
+          checkedAt: this.lastCheckedAt,
+          error: null,
+        },
+      };
+    });
 
     // Build a realistic Compose stack for every project represented on this demo machine.
     const byProject = new Map<string, DemoContainerSpec[]>();
@@ -695,6 +719,7 @@ export class DemoSource implements MachineSource {
     }
     emit({ type: "status", online: true, error: null });
     this.emitStacks();
+    this.emitUpdates();
     this.timers.push(
       setInterval(() => this.tickSystem(Date.now()), this.interval),
       setInterval(() => this.tickContainers(), Math.max(this.interval * 2, 4000)),
@@ -786,6 +811,7 @@ export class DemoSource implements MachineSource {
         memHistory: [],
         netRxHistory: [],
         netTxHistory: [],
+        update: c.update,
       };
     });
     this.emit({ type: "ctr", docker: { available: true, error: null }, containers });
@@ -821,6 +847,112 @@ export class DemoSource implements MachineSource {
       c.restarts++;
     }
     this.tickContainers();
+  }
+
+  private emitUpdates(): void {
+    this.emit({
+      type: "updates",
+      updates: {
+        enabled: true,
+        checking: this.checkingUpdates,
+        lastCheckedAt: this.lastCheckedAt,
+        updating: Object.fromEntries(this.updating),
+      },
+    });
+  }
+
+  async checkUpdates(containerId?: string): Promise<void> {
+    if (containerId) {
+      const c = this.find(containerId);
+      const prev = c.update;
+      c.update = { ...prev, status: "checking" };
+      this.tickContainers();
+      await Bun.sleep(450);
+      const checkedAt = Date.now();
+      c.update = { ...prev, checkedAt };
+      this.lastCheckedAt = checkedAt;
+      this.tickContainers();
+      this.emitUpdates();
+      return;
+    }
+
+    if (this.checkingUpdates) return;
+    this.checkingUpdates = true;
+    this.emitUpdates();
+    await Bun.sleep(650);
+    const checkedAt = Date.now();
+    for (const c of this.containers) {
+      c.update = { ...c.update, checkedAt };
+    }
+    this.lastCheckedAt = checkedAt;
+    this.checkingUpdates = false;
+    this.tickContainers();
+    this.emitUpdates();
+  }
+
+  async updateContainer(containerId: string): Promise<ContainerUpdateResult> {
+    const c = this.find(containerId);
+    if (this.updating.has(containerId)) {
+      throw new Error(`${c.spec.label ?? c.spec.name} is already updating`);
+    }
+    const label = c.spec.label ?? c.spec.name;
+    const lines: string[] = [];
+    const setPhase = (phase: ContainerUpdatePhase) => {
+      this.updating.set(containerId, phase);
+      this.emitUpdates();
+    };
+
+    try {
+      setPhase("pulling");
+      lines.push(`Pulling ${c.spec.image}…`);
+      await Bun.sleep(550);
+      lines.push(`Pulled ${c.spec.image} (${(c.update.remoteDigest ?? "").slice(0, 19)})`);
+
+      const wasRunning = c.state === "running" || c.state === "restarting";
+      if (wasRunning) {
+        setPhase("stopping");
+        lines.push(`Stopping ${c.spec.name}…`);
+        await Bun.sleep(280);
+      }
+
+      setPhase("recreating");
+      lines.push(`Recreating ${c.spec.name}…`);
+      await Bun.sleep(360);
+
+      const nextId = Array.from({ length: 64 }, () =>
+        Math.floor(this.rand() * 16).toString(16),
+      ).join("");
+      c.id = nextId;
+      const digest = c.update.remoteDigest ?? c.update.localDigest;
+      c.update = {
+        status: "up-to-date",
+        localDigest: digest,
+        remoteDigest: digest,
+        checkedAt: Date.now(),
+        error: null,
+      };
+
+      if (wasRunning) {
+        setPhase("starting");
+        lines.push(`Starting ${c.spec.name}…`);
+        await Bun.sleep(260);
+        c.state = "running";
+        c.exitCode = null;
+        c.startedAt = Date.now();
+      }
+      lines.push(`Updated ${label} (demo mode: no real containers changed).`);
+      this.tickContainers();
+      return {
+        ok: true,
+        containerId: nextId,
+        method: "demo",
+        message: `Updated ${label}`,
+        lines,
+      };
+    } finally {
+      this.updating.delete(containerId);
+      this.emitUpdates();
+    }
   }
 
   async *logs(containerId: string, options: LogOptions): AsyncGenerator<LogLine[]> {
@@ -1021,6 +1153,14 @@ export class DemoSource implements MachineSource {
     if (action === "update") {
       for (const c of members) {
         await step(`✔ ${c.spec.name} Pulled (${c.spec.image})`, 220);
+        const digest = c.update.remoteDigest ?? c.update.localDigest;
+        c.update = {
+          status: "up-to-date",
+          localDigest: digest,
+          remoteDigest: digest,
+          checkedAt: Date.now(),
+          error: null,
+        };
       }
     }
 

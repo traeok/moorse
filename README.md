@@ -162,7 +162,8 @@ services:
 | `moorse.url`   | Where "open" goes: a whole address with its `http://` or `https://`                    |
 | `moorse.icon`  | `di:<name>` from [dashboard-icons][di], an https address, or a file in `config/icons/` |
 | `moorse.group` | Group name                                                                             |
-| `moorse.hide`  | `"true"` leaves the container off the dashboard                                        |
+| `moorse.hide`    | `"true"` leaves the container off the dashboard                                        |
+| `moorse.updates` | `"false"` skips image update checks for this container                                 |
 
 The same can be set per container name under `containers.overrides` in the
 config file, which wins over labels. A container with no `url` links to its

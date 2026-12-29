@@ -7,9 +7,8 @@ import type { ContainerInfo } from "../src/shared/types";
 const page = globalThis as unknown as { document?: unknown };
 const stood = page.document === undefined;
 if (stood) page.document = { documentElement: { dataset: {} } };
-const { ShellStatusBadge, UsageCards, containerFacts, hasNetwork } = await import(
-  "../src/client/ContainerSheet"
-);
+const { ImageUpdateTag, ShellStatusBadge, UpdateBanner, UsageCards, containerFacts, hasNetwork } =
+  await import("../src/client/ContainerSheet");
 if (stood) delete page.document;
 
 const RUNNING: ContainerInfo = {
@@ -41,6 +40,7 @@ const RUNNING: ContainerInfo = {
   memHistory: [60 * 1024 * 1024, 64 * 1024 * 1024],
   netRxHistory: [2048, 1536],
   netTxHistory: [512, 340],
+  update: null,
 };
 
 /** A container on host networking: Docker reports no networks, so no rates and no history. */
@@ -149,5 +149,122 @@ describe("the shell status badge", () => {
     );
     expect(failed).toContain("Disconnected");
     expect(failed).toContain('data-tip="No shell in container"');
+  });
+});
+
+describe("update banner and image update tag", () => {
+  const WITH_UPDATE: ContainerInfo = {
+    ...RUNNING,
+    update: {
+      status: "available",
+      localDigest: "sha256:1111222233334444",
+      remoteDigest: "sha256:aaaabbbbccccdddd",
+      checkedAt: 1_750_000_000_000,
+      error: null,
+    },
+  };
+
+  test("UpdateBanner renders digest transition, method, and Update button", () => {
+    const html = renderToStaticMarkup(
+      <UpdateBanner
+        machineId="atlas"
+        container={WITH_UPDATE}
+        canAct={true}
+        busy={false}
+        updatingPhase={undefined}
+        lastUpdate={undefined}
+        viaCompose={true}
+        now={1_750_000_300_000}
+      />,
+    );
+    expect(html).toContain("Update available");
+    expect(html).toContain("111122223333 → aaaabbbbcccc");
+    expect(html).toContain("via Compose");
+    expect(html).toContain(">Update</button>");
+  });
+
+  test("UpdateBanner hides Update button on self container and explains why", () => {
+    const html = renderToStaticMarkup(
+      <UpdateBanner
+        machineId="atlas"
+        container={{ ...WITH_UPDATE, self: true }}
+        canAct={true}
+        busy={false}
+        updatingPhase={undefined}
+        lastUpdate={undefined}
+        viaCompose={false}
+        now={1_750_000_300_000}
+      />,
+    );
+    expect(html).toContain("Runs this dashboard");
+    expect(html).not.toContain(">Update</button>");
+  });
+
+  test("UpdateBanner renders live phase while updating", () => {
+    const html = renderToStaticMarkup(
+      <UpdateBanner
+        machineId="atlas"
+        container={WITH_UPDATE}
+        canAct={true}
+        busy={false}
+        updatingPhase="recreating"
+        lastUpdate={undefined}
+        viaCompose={false}
+        now={1_750_000_300_000}
+      />,
+    );
+    expect(html).toContain("Recreating…");
+    expect(html).toContain("glyph-busy");
+  });
+
+  test("ImageUpdateTag renders each update status clearly", () => {
+    const tag = (update: ContainerInfo["update"]) =>
+      renderToStaticMarkup(
+        <ImageUpdateTag
+          container={{ ...RUNNING, update }}
+          machineId="atlas"
+          canCheck={true}
+          checkingAll={false}
+          now={1_750_000_300_000}
+        />,
+      );
+
+    expect(tag(WITH_UPDATE.update)).toContain("Update");
+    expect(
+      tag({
+        status: "up-to-date",
+        localDigest: "sha256:111122223333",
+        remoteDigest: "sha256:111122223333",
+        checkedAt: 1_750_000_000_000,
+        error: null,
+      }),
+    ).toContain("Up to date");
+    expect(
+      tag({
+        status: "pinned",
+        localDigest: "sha256:1111",
+        remoteDigest: "sha256:1111",
+        checkedAt: 1_750_000_000_000,
+        error: null,
+      }),
+    ).toContain("Pinned");
+    expect(
+      tag({
+        status: "local",
+        localDigest: null,
+        remoteDigest: null,
+        checkedAt: 1_750_000_000_000,
+        error: null,
+      }),
+    ).toContain("Local");
+    const err = tag({
+      status: "error",
+      localDigest: null,
+      remoteDigest: null,
+      checkedAt: 1_750_000_000_000,
+      error: "Registry rate limit reached",
+    });
+    expect(err).toContain("Check failed");
+    expect(err).toContain('data-tip="Registry rate limit reached"');
   });
 });

@@ -49,6 +49,7 @@ const CONTAINER: ContainerInfo = {
   memHistory: [],
   netRxHistory: [],
   netTxHistory: [],
+  update: null,
 };
 
 const STOPPED: ContainerInfo = {
@@ -109,6 +110,7 @@ const GOOD: AgentState = {
   containers: [CONTAINER, STOPPED],
   stacks: [],
   canCreateStack: false,
+  updates: { enabled: false, checking: false, lastCheckedAt: null, updating: {} },
 };
 
 const GPU: GpuReading = {
@@ -665,6 +667,7 @@ describe("a good answer", () => {
       ],
       stacks: [],
       canCreateStack: false,
+      updates: { enabled: false, checking: false, lastCheckedAt: null, updating: {} },
     });
     expect(history.t).toHaveLength(3);
     expect(history.cpu).toEqual([12.5, 12.5, 12.5]);

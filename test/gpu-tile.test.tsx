@@ -57,6 +57,7 @@ function machine(sample: SystemSample | null, gpu: number[]): MachineState {
     containers: [],
     stacks: [],
     canCreateStack: false,
+    updates: { enabled: false, checking: false, lastCheckedAt: null, updating: {} },
   };
 }
 
