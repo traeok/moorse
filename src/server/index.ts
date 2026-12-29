@@ -4,9 +4,13 @@ import { Alerts, Ntfy } from "./alerts";
 import { createApp } from "./app";
 import { type Config, ConfigError, loadConfig, readEnv } from "./config";
 import { Hub } from "./hub";
+import { runCli } from "./service";
 import { createShellWebSocketHandler, type ShellSocketData } from "./shell";
 import { log } from "./util";
 import { VERSION } from "./version";
+
+const cliExit = runCli(process.argv.slice(2));
+if (cliExit !== null) process.exit(cliExit);
 
 const env = readEnv();
 // Long-lived, so open alerts and undelivered notices outlast a config reload.

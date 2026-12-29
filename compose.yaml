@@ -11,8 +11,9 @@
 
 services:
   moorse:
-    build: .
-    image: moorse:latest
+    image: ghcr.io/traeok/moorse:latest
+    # Uncomment to build locally from a checkout instead of pulling the image:
+    # build: .
     container_name: moorse
     restart: unless-stopped
 
