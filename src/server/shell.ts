@@ -140,9 +140,7 @@ export function createShellWebSocketHandler(): WebSocketHandler<ShellSocketData>
         return;
       }
       const bytes =
-        message instanceof Uint8Array
-          ? message
-          : new Uint8Array(message as ArrayBufferLike);
+        message instanceof Uint8Array ? message : new Uint8Array(message as ArrayBufferLike);
       if (bytes.byteLength > 0) ws.data.session?.write(bytes);
     },
 

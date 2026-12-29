@@ -225,8 +225,11 @@ export function createApp(hub: Hub, env: Env) {
     const forwardedHost = fromProxy
       ? c.req.header("x-forwarded-host")?.split(",")[0]?.trim()
       : undefined;
-    const expectedHost = (forwardedHost || c.req.header("host") || new URL(c.req.url).host)
-      .toLowerCase();
+    const expectedHost = (
+      forwardedHost ||
+      c.req.header("host") ||
+      new URL(c.req.url).host
+    ).toLowerCase();
     let originHost: string;
     try {
       originHost = new URL(origin).host.toLowerCase();

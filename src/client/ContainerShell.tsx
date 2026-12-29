@@ -214,10 +214,7 @@ export default function ContainerShell({
         return false;
       }
       // Let browser paste natively on Cmd+V or Ctrl+Shift+V.
-      if (
-        (event.metaKey || (event.ctrlKey && event.shiftKey)) &&
-        event.key.toLowerCase() === "v"
-      ) {
+      if ((event.metaKey || (event.ctrlKey && event.shiftKey)) && event.key.toLowerCase() === "v") {
         return false;
       }
       // Pressing Enter after a session ends starts a fresh one.

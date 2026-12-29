@@ -117,9 +117,7 @@ describe("the detail view's facts", () => {
 describe("the shell status badge", () => {
   test("renders each connection state clearly", () => {
     expect(
-      renderToStaticMarkup(
-        <ShellStatusBadge running={false} status={{ state: "connecting" }} />,
-      ),
+      renderToStaticMarkup(<ShellStatusBadge running={false} status={{ state: "connecting" }} />),
     ).toContain("Not running");
 
     const connected = renderToStaticMarkup(

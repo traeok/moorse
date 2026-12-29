@@ -589,15 +589,9 @@ function ConsoleSection({
       </div>
 
       {canAct && (
-        <div
-          className={clsx("relative flex min-h-0 flex-1 flex-col", tab !== "shell" && "hidden")}
-        >
+        <div className={clsx("relative flex min-h-0 flex-1 flex-col", tab !== "shell" && "hidden")}>
           {!running ? (
-            <ShellUnavailable
-              container={c}
-              machineId={machine.id}
-              busy={busy}
-            />
+            <ShellUnavailable container={c} machineId={machine.id} busy={busy} />
           ) : (
             shellOpened &&
             live && (
@@ -629,13 +623,7 @@ function ConsoleSection({
 }
 
 /** Status badge shown on the right side of the Shell header. */
-export function ShellStatusBadge({
-  running,
-  status,
-}: {
-  running: boolean;
-  status: ShellStatus;
-}) {
+export function ShellStatusBadge({ running, status }: { running: boolean; status: ShellStatus }) {
   if (!running) {
     return (
       <span className="meta flex items-center gap-1.5">

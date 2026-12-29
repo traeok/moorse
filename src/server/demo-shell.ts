@@ -309,7 +309,9 @@ export function createDemoShell(
         break;
 
       case "uptime":
-        emit(` up ${formatDuration(Date.now() - container.startedAt)}, load average: 0.12, 0.18, 0.15\r\n`);
+        emit(
+          ` up ${formatDuration(Date.now() - container.startedAt)}, load average: 0.12, 0.18, 0.15\r\n`,
+        );
         break;
 
       case "date":

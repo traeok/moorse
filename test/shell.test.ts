@@ -475,7 +475,8 @@ describe("DockerClient.exec over raw HTTP Upgrade: tcp", () => {
           );
         } else if (reqLine.startsWith("POST /exec/exec404/start ")) {
           const body = JSON.stringify({
-            message: 'OCI runtime exec failed: exec failed: "sh": executable file not found in $PATH',
+            message:
+              'OCI runtime exec failed: exec failed: "sh": executable file not found in $PATH',
           });
           socket.end(
             `HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`,
