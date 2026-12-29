@@ -134,7 +134,6 @@ export class LocalSource implements MachineSource {
   start(emit: (event: SourceEvent) => void): void {
     this.emit = emit;
     const interval = this.config.sample.interval;
-    this.emit({ type: "updates", updates: this.updates.state() });
 
     void (async () => {
       const selfId = await detectSelfId();
@@ -143,6 +142,7 @@ export class LocalSource implements MachineSource {
       await this.system.sample().catch(() => {});
       // Stopped while starting: timers set now would never be cleared.
       if (this.stopped) return;
+      this.emit({ type: "updates", updates: this.updates.state() });
       this.stops.push(
         every(interval, () => this.sampleSystem(), false),
         every(Math.max(interval * 2, 4000), () => this.pollContainers()),
