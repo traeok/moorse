@@ -1,4 +1,8 @@
+import { resolve } from "node:path";
 import type {
+  ComposeAction,
+  ComposeFileKind,
+  ComposeRun,
   ContainerAction,
   ContainerInfo,
   DockerStatus,
@@ -6,6 +10,9 @@ import type {
   LogLine,
   MachineInfo,
   ShellServerEvent,
+  StackDetail,
+  StackEnvResponse,
+  StackSummary,
   SystemSample,
 } from "../shared/types";
 import { readAgentState } from "./agent-state";
@@ -13,6 +20,7 @@ import type { Config, Env, MachineConfig } from "./config";
 import { ContainerCollector, detectSelfId } from "./containers";
 import { DockerClient, DockerError, findDockerSocket } from "./docker";
 import type { ShellOptions, ShellSession } from "./shell";
+import { StackManager } from "./stacks";
 import { LinuxSystemReader, type VitalsReader } from "./system";
 import { DarwinSystemReader } from "./system-darwin";
 import { errorMessage, every, log } from "./util";
@@ -23,6 +31,7 @@ const DOCKER_RETRY_MS = 5_000;
 export type SourceEvent =
   | { type: "sys"; info: MachineInfo | null; sample: SystemSample; fs: FsUsage[] }
   | { type: "ctr"; docker: DockerStatus; containers: ContainerInfo[] }
+  | { type: "stacks"; stacks: StackSummary[]; canCreateStack: boolean }
   | { type: "status"; online: boolean; error: string | null };
 
 export interface LogOptions {
@@ -38,6 +47,11 @@ export interface MachineSource {
   action(containerId: string, action: ContainerAction): Promise<void>;
   logs(containerId: string, options: LogOptions): AsyncGenerator<LogLine[]>;
   shell(containerId: string, options: ShellOptions): Promise<ShellSession>;
+  stackDetail(name: string): Promise<StackDetail>;
+  stackEnv(name: string, canReveal: boolean): Promise<StackEnvResponse>;
+  saveStackFile(name: string, kind: ComposeFileKind, content: string): Promise<StackDetail>;
+  createStack(name: string, compose: string, env?: string): Promise<StackDetail>;
+  runStackAction(name: string, action: ComposeAction): Promise<ComposeRun>;
 }
 
 /** What one moorse hands another over `/api/agent/state`. */
@@ -47,6 +61,8 @@ export interface AgentState {
   fs: FsUsage[];
   docker: DockerStatus;
   containers: ContainerInfo[];
+  stacks: StackSummary[];
+  canCreateStack: boolean;
 }
 
 function createSystemReader(root: string, mounts?: string[]): VitalsReader {
@@ -59,6 +75,7 @@ function createSystemReader(root: string, mounts?: string[]): VitalsReader {
 export class LocalSource implements MachineSource {
   private readonly system: VitalsReader;
   private readonly docker: DockerClient;
+  private readonly stacks: StackManager;
   private collector: ContainerCollector | null = null;
   private stops: (() => void)[] = [];
   private emit: (event: SourceEvent) => void = () => {};
@@ -79,6 +96,16 @@ export class LocalSource implements MachineSource {
   ) {
     this.system = createSystemReader(env.hostRoot, machine.mounts);
     this.docker = new DockerClient(env.dockerHost ?? findDockerSocket);
+    const stacksDir = config.stacks.dir ? resolve(config.dir, config.stacks.dir) : env.stacksDir;
+    this.stacks = new StackManager(stacksDir, env.hostRoot, undefined, () => {
+      if (!this.stopped) {
+        this.emit({
+          type: "stacks",
+          stacks: this.stacks.summaries(),
+          canCreateStack: this.stacks.canCreateStack,
+        });
+      }
+    });
   }
 
   start(emit: (event: SourceEvent) => void): void {
@@ -144,6 +171,10 @@ export class LocalSource implements MachineSource {
       this.dockerDownSince = 0;
       clearTimeout(this.dockerRetry);
       this.emit({ type: "ctr", docker: { available: true, error: null }, containers });
+      const stacks = await this.stacks.refresh(this.collector.composeProjects());
+      if (!this.stopped) {
+        this.emit({ type: "stacks", stacks, canCreateStack: this.stacks.canCreateStack });
+      }
     } catch (error) {
       if (this.stopped) return;
       if (!this.dockerDownSince) log("warn", "Docker unavailable:", error);
@@ -153,6 +184,10 @@ export class LocalSource implements MachineSource {
       this.dockerRetry = setTimeout(() => void this.pollContainers(true), DOCKER_RETRY_MS);
       const message = error instanceof DockerError ? error.message : errorMessage(error);
       this.emit({ type: "ctr", docker: { available: false, error: message }, containers: [] });
+      const stacks = await this.stacks.refresh([]);
+      if (!this.stopped) {
+        this.emit({ type: "stacks", stacks, canCreateStack: this.stacks.canCreateStack });
+      }
     } finally {
       this.pollingContainers = false;
     }
@@ -170,6 +205,29 @@ export class LocalSource implements MachineSource {
 
   shell(containerId: string, options: ShellOptions): Promise<ShellSession> {
     return this.docker.exec(containerId, options);
+  }
+
+  stackDetail(name: string): Promise<StackDetail> {
+    return this.stacks.detail(name);
+  }
+
+  stackEnv(name: string, canReveal: boolean): Promise<StackEnvResponse> {
+    return this.stacks.readEnvFile(name, canReveal);
+  }
+
+  saveStackFile(name: string, kind: ComposeFileKind, content: string): Promise<StackDetail> {
+    return this.stacks.saveFile(name, kind, content);
+  }
+
+  createStack(name: string, compose: string, env?: string): Promise<StackDetail> {
+    return this.stacks.create(name, compose, env);
+  }
+
+  async runStackAction(name: string, action: ComposeAction): Promise<ComposeRun> {
+    const run = await this.stacks.run(name, action);
+    this.dockerDownSince = 0;
+    void this.pollContainers();
+    return run;
   }
 }
 
@@ -245,6 +303,11 @@ export class RemoteSource implements MachineSource {
         this.emit({ type: "sys", info: state.info, sample, fs: state.fs });
       }
       this.emit({ type: "ctr", docker: state.docker, containers: state.containers });
+      this.emit({
+        type: "stacks",
+        stacks: state.stacks,
+        canCreateStack: state.canCreateStack,
+      });
     } catch (error) {
       // Stopped while the request was out: whatever came of it is not to be reported.
       if (this.stopped) return;
@@ -461,6 +524,70 @@ export class RemoteSource implements MachineSource {
         }
       };
     });
+  }
+
+  async stackDetail(name: string): Promise<StackDetail> {
+    const response = await fetch(`${this.base}/api/agent/stacks/${encodeURIComponent(name)}`, {
+      headers: this.headers(),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(await failureText(response));
+    return (await response.json()) as StackDetail;
+  }
+
+  async stackEnv(name: string, canReveal: boolean): Promise<StackEnvResponse> {
+    const query = canReveal ? "" : "?redacted=1";
+    const response = await fetch(
+      `${this.base}/api/agent/stacks/${encodeURIComponent(name)}/env${query}`,
+      {
+        headers: this.headers(),
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!response.ok) throw new Error(await failureText(response));
+    return (await response.json()) as StackEnvResponse;
+  }
+
+  async saveStackFile(name: string, kind: ComposeFileKind, content: string): Promise<StackDetail> {
+    const response = await fetch(
+      `${this.base}/api/agent/stacks/${encodeURIComponent(name)}/files/${kind}`,
+      {
+        method: "PUT",
+        headers: { ...this.headers(), "content-type": "application/json" },
+        body: JSON.stringify({ content }),
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!response.ok) throw new Error(await failureText(response));
+    void this.poll();
+    return (await response.json()) as StackDetail;
+  }
+
+  async createStack(name: string, compose: string, env?: string): Promise<StackDetail> {
+    const response = await fetch(`${this.base}/api/agent/stacks`, {
+      method: "POST",
+      headers: { ...this.headers(), "content-type": "application/json" },
+      body: JSON.stringify({ name, compose, env }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(await failureText(response));
+    void this.poll();
+    return (await response.json()) as StackDetail;
+  }
+
+  async runStackAction(name: string, action: ComposeAction): Promise<ComposeRun> {
+    const response = await fetch(
+      `${this.base}/api/agent/stacks/${encodeURIComponent(name)}/${action}`,
+      {
+        method: "POST",
+        headers: this.headers(),
+        signal: AbortSignal.timeout(300_000),
+      },
+    );
+    if (!response.ok) throw new Error(await failureText(response));
+    const body = (await response.json()) as { run: ComposeRun };
+    void this.poll();
+    return body.run;
   }
 }
 

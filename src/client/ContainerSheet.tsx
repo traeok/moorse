@@ -23,7 +23,7 @@ import { bytes, clock, duration, percent, rate } from "./lib/format";
 import { useNow } from "./lib/hooks";
 import { niceByteCeiling, summarize } from "./lib/series";
 import { containerLink, containerStatus, portUrl } from "./lib/status";
-import { act, closeContainer, type SheetTab, useStore } from "./store";
+import { act, closeContainer, openStack, type SheetTab, useStore } from "./store";
 
 const ContainerShell = lazy(() => import("./ContainerShell"));
 
@@ -257,12 +257,29 @@ function Details({
           {up && <UsageCards container={c} end={end} step={step} />}
 
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 px-5 pt-4 text-[13px] leading-5">
-            {facts.map(([name, value]) => (
-              <div key={name} className="contents">
-                <dt className="text-ink-3">{name}</dt>
-                <dd className="truncate font-mono text-[12px] text-ink-2">{value}</dd>
-              </div>
-            ))}
+            {facts.map(([name, value]) => {
+              const stackMatch = name === "Project" && machine.stacks.some((s) => s.name === value);
+              return (
+                <div key={name} className="contents">
+                  <dt className="text-ink-3">{name}</dt>
+                  <dd className="truncate font-mono text-[12px] text-ink-2">
+                    {stackMatch ? (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 rounded-md bg-raised px-1.5 text-ink-2 transition-colors hover:bg-raised-2 hover:text-ink"
+                        data-tip="Open Compose stack"
+                        onClick={() => openStack(machine.id, value)}
+                      >
+                        {value}
+                        <ArrowUpRight size={12} strokeWidth={1.6} aria-hidden="true" />
+                      </button>
+                    ) : (
+                      value
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
             {c.ports.length > 0 && (
               <div className="contents">
                 <dt className="text-ink-3">Ports</dt>

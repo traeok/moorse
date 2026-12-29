@@ -1,9 +1,14 @@
 import { useSyncExternalStore } from "react";
 import type {
+  ComposeAction,
+  ComposeFileKind,
+  ComposeRun,
   ContainerAction,
   ContainerInfo,
   DashState,
   MachineState,
+  StackDetail,
+  StackEnvResponse,
   StreamEvent,
 } from "../shared/types";
 import { withHistory, withSample } from "./lib/history";
@@ -20,6 +25,14 @@ export interface Toast {
 
 export type SheetTab = "logs" | "shell";
 
+export interface OpenStackState {
+  machineId: string;
+  /** Null when creating a brand-new stack. */
+  stackName: string | null;
+  creating: boolean;
+  initialEdit: boolean;
+}
+
 export interface Store {
   dash: DashState | null;
   connection: Connection;
@@ -35,6 +48,8 @@ export interface Store {
   open: string | null;
   /** Initial tab when the container sheet opens. */
   openTab: SheetTab;
+  /** The Compose stack whose sheet is open (or being created). */
+  openStack: OpenStackState | null;
 }
 
 const listeners = new Set<() => void>();
@@ -65,6 +80,7 @@ let store: Store = {
   toasts: [],
   open: null,
   openTab: "logs",
+  openStack: null,
 };
 
 function set(patch: Partial<Store>): void {
@@ -122,6 +138,13 @@ function apply(event: StreamEvent): void {
         const containers = withHistory(machine.containers, event.containers);
         return { ...machine, docker: event.docker, containers };
       });
+      break;
+    case "stacks":
+      patchMachine(event.id, (machine) => ({
+        ...machine,
+        stacks: event.stacks,
+        canCreateStack: event.canCreateStack,
+      }));
       break;
     case "status":
       patchMachine(event.id, (machine) => ({
@@ -201,11 +224,31 @@ export function openContainer(
   containerId: string,
   tab: SheetTab = "logs",
 ): void {
-  set({ open: `${machineId}/${containerId}`, openTab: tab });
+  set({ open: `${machineId}/${containerId}`, openTab: tab, openStack: null });
 }
 
 export function closeContainer(): void {
   set({ open: null, openTab: "logs" });
+}
+
+export function openStack(machineId: string, stackName: string, initialEdit = false): void {
+  set({
+    open: null,
+    openTab: "logs",
+    openStack: { machineId, stackName, creating: false, initialEdit },
+  });
+}
+
+export function openNewStack(machineId: string): void {
+  set({
+    open: null,
+    openTab: "logs",
+    openStack: { machineId, stackName: null, creating: true, initialEdit: true },
+  });
+}
+
+export function closeStack(): void {
+  set({ openStack: null });
 }
 
 let toastId = 0;
@@ -251,4 +294,88 @@ export async function act(
     const { [container.id]: _, ...pending } = store.pending;
     set({ pending });
   }
+}
+
+async function readApiError(response: Response): Promise<string> {
+  const body = (await response.json().catch(() => null)) as { error?: string } | null;
+  return body?.error ?? `The server answered ${response.status}`;
+}
+
+export async function fetchStackDetail(machineId: string, stackName: string): Promise<StackDetail> {
+  const response = await fetch(
+    `/api/machines/${encodeURIComponent(machineId)}/stacks/${encodeURIComponent(stackName)}`,
+  );
+  if (!response.ok) throw new Error(await readApiError(response));
+  return (await response.json()) as StackDetail;
+}
+
+export async function fetchStackEnv(
+  machineId: string,
+  stackName: string,
+): Promise<StackEnvResponse> {
+  const response = await fetch(
+    `/api/machines/${encodeURIComponent(machineId)}/stacks/${encodeURIComponent(stackName)}/env`,
+  );
+  if (!response.ok) throw new Error(await readApiError(response));
+  return (await response.json()) as StackEnvResponse;
+}
+
+export async function saveStackFile(
+  machineId: string,
+  stackName: string,
+  kind: ComposeFileKind,
+  content: string,
+): Promise<StackDetail> {
+  const response = await fetch(
+    `/api/machines/${encodeURIComponent(machineId)}/stacks/${encodeURIComponent(stackName)}/files/${kind}`,
+    {
+      method: "PUT",
+      headers: { "x-moorse": "1", "content-type": "application/json" },
+      body: JSON.stringify({ content }),
+    },
+  );
+  if (!response.ok) throw new Error(await readApiError(response));
+  return (await response.json()) as StackDetail;
+}
+
+export async function createStack(
+  machineId: string,
+  name: string,
+  compose: string,
+  env: string,
+): Promise<StackDetail> {
+  const response = await fetch(`/api/machines/${encodeURIComponent(machineId)}/stacks`, {
+    method: "POST",
+    headers: { "x-moorse": "1", "content-type": "application/json" },
+    body: JSON.stringify({ name, compose, env }),
+  });
+  if (!response.ok) throw new Error(await readApiError(response));
+  return (await response.json()) as StackDetail;
+}
+
+const COMPOSE_DONE: Record<ComposeAction, string> = {
+  deploy: "Deployed",
+  update: "Updated",
+  stop: "Stopped",
+  down: "Took down",
+};
+
+export async function runStackAction(
+  machineId: string,
+  stackName: string,
+  action: ComposeAction,
+): Promise<ComposeRun> {
+  const response = await fetch(
+    `/api/machines/${encodeURIComponent(machineId)}/stacks/${encodeURIComponent(stackName)}/${action}`,
+    { method: "POST", headers: { "x-moorse": "1" } },
+  );
+  if (!response.ok) {
+    const reason = await readApiError(response);
+    toast(`Could not ${action} ${stackName}: ${reason}`, "bad");
+    throw new Error(reason);
+  }
+  const { ok, run } = (await response.json()) as { ok: boolean; run: ComposeRun };
+  if (ok) toast(`${COMPOSE_DONE[action]} ${stackName}`);
+  else toast(`${stackName}: ${action} failed (exit ${run.exitCode ?? "?"})`, "bad");
+  return run;
 }

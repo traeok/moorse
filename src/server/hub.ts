@@ -1,5 +1,8 @@
 import { busiestGpu } from "../shared/gpu";
 import type {
+  ComposeAction,
+  ComposeFileKind,
+  ComposeRun,
   ContainerAction,
   ContainerInfo,
   DashState,
@@ -7,6 +10,8 @@ import type {
   MachineState,
   SeriesHistory,
   ServiceState,
+  StackDetail,
+  StackEnvResponse,
   StreamEvent,
 } from "../shared/types";
 import type { AlertSink } from "./alerts";
@@ -113,6 +118,8 @@ export class Hub {
         history: emptyHistory(),
         docker: { available: false, error: null },
         containers: [],
+        stacks: [],
+        canCreateStack: false,
       },
     });
   }
@@ -179,6 +186,18 @@ export class Hub {
       return;
     }
 
+    if (event.type === "stacks") {
+      state.stacks = event.stacks;
+      state.canCreateStack = event.canCreateStack;
+      this.broadcast({
+        type: "stacks",
+        id,
+        stacks: event.stacks,
+        canCreateStack: event.canCreateStack,
+      });
+      return;
+    }
+
     const alive = new Set<string>();
     for (const container of event.containers) {
       alive.add(container.id);
@@ -239,8 +258,8 @@ export class Hub {
   agentState(): AgentState | null {
     const machine = this.localId ? this.machines.get(this.localId) : undefined;
     if (!machine) return null;
-    const { info, sample, fs, docker, containers } = machine.state;
-    return { info, sample, fs, docker, containers };
+    const { info, sample, fs, docker, containers, stacks, canCreateStack } = machine.state;
+    return { info, sample, fs, docker, containers, stacks, canCreateStack };
   }
 
   get localMachineId(): string | null {
@@ -294,6 +313,36 @@ export class Hub {
   shell(machineId: string, containerId: string, options: ShellOptions): Promise<ShellSession> {
     this.checkShell(machineId, containerId);
     return this.machine(machineId).source.shell(containerId, options);
+  }
+
+  stackDetail(machineId: string, stackName: string): Promise<StackDetail> {
+    return this.machine(machineId).source.stackDetail(stackName);
+  }
+
+  stackEnv(machineId: string, stackName: string, canReveal: boolean): Promise<StackEnvResponse> {
+    return this.machine(machineId).source.stackEnv(stackName, canReveal);
+  }
+
+  saveStackFile(
+    machineId: string,
+    stackName: string,
+    kind: ComposeFileKind,
+    content: string,
+  ): Promise<StackDetail> {
+    return this.machine(machineId).source.saveStackFile(stackName, kind, content);
+  }
+
+  createStack(
+    machineId: string,
+    name: string,
+    compose: string,
+    env?: string,
+  ): Promise<StackDetail> {
+    return this.machine(machineId).source.createStack(name, compose, env);
+  }
+
+  runStackAction(machineId: string, stackName: string, action: ComposeAction): Promise<ComposeRun> {
+    return this.machine(machineId).source.runStackAction(stackName, action);
   }
 }
 

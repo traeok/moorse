@@ -55,6 +55,8 @@ function machine(sample: SystemSample | null, gpu: number[]): MachineState {
     },
     docker: { available: false, error: null },
     containers: [],
+    stacks: [],
+    canCreateStack: false,
   };
 }
 

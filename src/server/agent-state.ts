@@ -58,6 +58,35 @@ const container = z.object({
   netTxHistory: z.array(number).default(() => []),
 });
 
+const composeAction = z.enum(["deploy", "update", "stop", "down"]);
+
+const composeRun = z.object({
+  action: composeAction,
+  command: text,
+  status: z.enum(["running", "done", "failed"]),
+  exitCode: maybeNumber,
+  startedAt: number,
+  finishedAt: maybeNumber,
+  lines: z.array(
+    z.object({
+      t: number,
+      stream: z.enum(["stdout", "stderr", "command"]),
+      text,
+    }),
+  ),
+});
+
+const stackSummary = z.object({
+  name: text,
+  file: maybeText,
+  hasEnv: z.boolean(),
+  readable: z.boolean(),
+  editable: z.boolean(),
+  self: z.boolean(),
+  busy: composeAction.nullable(),
+  lastRun: composeRun.nullable(),
+});
+
 const agentState = z.object({
   info: z
     .object({
@@ -113,6 +142,9 @@ const agentState = z.object({
   ),
   docker: z.object({ available: z.boolean(), error: maybeText }),
   containers: z.array(container),
+  // Compose stacks came later. A moorse from before then sends none.
+  stacks: z.array(stackSummary).default(() => []),
+  canCreateStack: z.boolean().default(false),
 });
 
 // The schema and the type have to describe the same thing. When they do not, one of these

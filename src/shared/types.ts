@@ -17,6 +17,66 @@ export type Health = "healthy" | "unhealthy" | "starting" | null;
 export const CONTAINER_ACTIONS = ["start", "stop", "restart", "pause", "unpause"] as const;
 export type ContainerAction = (typeof CONTAINER_ACTIONS)[number];
 
+export const COMPOSE_ACTIONS = ["deploy", "update", "stop", "down"] as const;
+export type ComposeAction = (typeof COMPOSE_ACTIONS)[number];
+
+export type ComposeFileKind = "compose" | "env";
+export type ComposeRunStatus = "running" | "done" | "failed";
+
+export interface ComposeRunLine {
+  /** Epoch milliseconds. */
+  t: number;
+  stream: "stdout" | "stderr" | "command";
+  text: string;
+}
+
+export interface ComposeRun {
+  action: ComposeAction;
+  command: string;
+  status: ComposeRunStatus;
+  exitCode: number | null;
+  startedAt: number;
+  finishedAt: number | null;
+  lines: ComposeRunLine[];
+}
+
+export interface StackSummary {
+  /** Compose project / stack name (e.g. "media"). */
+  name: string;
+  /** Basename of the compose file (e.g. "compose.yaml"), or null if only seen via container labels. */
+  file: string | null;
+  /** Whether a `.env` file exists beside the compose file. */
+  hasEnv: boolean;
+  /** Whether the compose file can be read on this machine. */
+  readable: boolean;
+  /** Whether the stack files can be edited and compose commands executed. */
+  editable: boolean;
+  /** True when the container running moorse itself belongs to this stack. */
+  self: boolean;
+  /** Compose operation currently in flight on this stack, if any. */
+  busy: ComposeAction | null;
+  /** Most recent compose run for this stack, if any. */
+  lastRun: ComposeRun | null;
+}
+
+export interface StackDetail extends StackSummary {
+  /** Contents of the compose file, or null if not readable. */
+  compose: string | null;
+  /** Variable names defined in `.env` (keys only, never values), for `${VAR}` autocomplete. */
+  envKeys: string[];
+  /** Why the stack cannot be read or edited, when applicable. */
+  reason: string | null;
+}
+
+export interface StackEnvResponse {
+  /** Whether a `.env` file currently exists. */
+  exists: boolean;
+  /** False for read-only viewers, in which case values are redacted server-side. */
+  canReveal: boolean;
+  /** File content (with values redacted when `canReveal` is false). */
+  content: string;
+}
+
 export interface PortMapping {
   host: number;
   container: number;
@@ -153,6 +213,9 @@ export interface MachineState {
   history: SeriesHistory;
   docker: DockerStatus;
   containers: ContainerInfo[];
+  stacks: StackSummary[];
+  /** Whether new stacks can be created on this machine. */
+  canCreateStack: boolean;
 }
 
 export type ServiceStatus = "up" | "down" | "pending";
@@ -232,6 +295,7 @@ export type StreamEvent =
       fs: FsUsage[];
     }
   | { type: "ctr"; id: string; docker: DockerStatus; containers: ContainerInfo[] }
+  | { type: "stacks"; id: string; stacks: StackSummary[]; canCreateStack: boolean }
   | { type: "status"; id: string; online: boolean; error: string | null }
   | { type: "svc"; service: ServiceState };
 

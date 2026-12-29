@@ -154,9 +154,17 @@ interface Tracked {
   warnedLink?: boolean;
 }
 
+export interface ComposeProjectMeta {
+  project: string;
+  workingDir: string | null;
+  configFiles: string[];
+  self: boolean;
+}
+
 /** Lists containers and keeps the per-container state needed to turn counters into rates. */
 export class ContainerCollector {
   private tracked = new Map<string, Tracked>();
+  private projects = new Map<string, ComposeProjectMeta>();
   private readonly hidden: RegExp[];
 
   constructor(
@@ -219,9 +227,42 @@ export class ContainerCollector {
 
     for (const id of this.tracked.keys()) if (!alive.has(id)) this.tracked.delete(id);
 
+    // Record Compose project directories and config files from Docker labels.
+    const nextProjects = new Map<string, ComposeProjectMeta>();
+    for (const entry of entries) {
+      const labels = entry.Labels ?? {};
+      const project = labels["com.docker.compose.project"];
+      if (!project) continue;
+      const workingDir = labels["com.docker.compose.project.working_dir"]?.trim() || null;
+      const rawFiles = labels["com.docker.compose.project.config_files"]?.trim() || "";
+      const configFiles = rawFiles
+        ? rawFiles
+            .split(",")
+            .map((file) => file.trim())
+            .filter(Boolean)
+        : [];
+      const existing = nextProjects.get(project);
+      const isSelf = entry.Id === this.selfId;
+      if (!existing) {
+        nextProjects.set(project, { project, workingDir, configFiles, self: isSelf });
+      } else {
+        if (!existing.workingDir && workingDir) existing.workingDir = workingDir;
+        if (existing.configFiles.length === 0 && configFiles.length > 0) {
+          existing.configFiles = configFiles;
+        }
+        if (isSelf) existing.self = true;
+      }
+    }
+    this.projects = nextProjects;
+
     return visible
       .map((entry) => this.describe(entry))
       .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
+  }
+
+  /** Compose projects discovered from the most recent Docker container poll. */
+  composeProjects(): ComposeProjectMeta[] {
+    return [...this.projects.values()];
   }
 
   private describe(entry: DockerListEntry): ContainerInfo {

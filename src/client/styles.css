@@ -586,6 +586,16 @@
   background: color-mix(in oklch, var(--ink) 88%, var(--page));
 }
 
+.btn-danger {
+  background: color-mix(in oklch, var(--bad) 18%, var(--raised));
+  color: var(--bad);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--bad) 36%, transparent);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--bad) 26%, var(--raised));
+}
+
 .seg {
   display: inline-flex;
   padding: 2px;
@@ -879,19 +889,130 @@
   background: var(--raised);
 }
 
+/* ── Compose & .env CodeMirror editor ───────────────────────────────────── */
+
+.code-editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.code-editor .cm-editor {
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 0;
+}
+
+.code-editor[data-readonly] .cm-content {
+  cursor: default;
+}
+
+.cm-env-comment {
+  color: #767d8b;
+  font-style: italic;
+}
+
+:root[data-theme="light"] .cm-env-comment {
+  color: #6b7280;
+}
+
+.cm-env-export {
+  color: #ff7a7f;
+}
+
+:root[data-theme="light"] .cm-env-export {
+  color: #be123c;
+}
+
+.cm-env-key {
+  color: #6ea8fe;
+  font-weight: 500;
+}
+
+:root[data-theme="light"] .cm-env-key {
+  color: #1d4ed8;
+}
+
+.cm-env-eq {
+  color: var(--ink-3);
+}
+
+.cm-env-value {
+  color: #6dd9a4;
+}
+
+:root[data-theme="light"] .cm-env-value {
+  color: #15803d;
+}
+
+.cm-env-mask {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  margin: 0 2px;
+  border-radius: 5px;
+  background: var(--raised-2);
+  color: var(--ink-3);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  line-height: 1.45;
+  vertical-align: baseline;
+  user-select: none;
+}
+
+.cm-env-blur {
+  color: var(--ink-2);
+  filter: blur(5px);
+  transition: filter 140ms var(--ease-dash);
+  user-select: none;
+}
+
+.cm-env-eye {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  margin-left: 6px;
+  border-radius: 5px;
+  color: var(--ink-3);
+  vertical-align: middle;
+  opacity: 0.72;
+  transition:
+    background-color 140ms var(--ease-dash),
+    color 140ms var(--ease-dash),
+    opacity 140ms var(--ease-dash);
+}
+
+.cm-env-eye:hover,
+.cm-env-eye:focus-visible,
+.cm-env-eye[data-revealed="true"] {
+  opacity: 1;
+  color: var(--ink);
+  background: var(--raised-2);
+}
+
 /* ── Toasts ─────────────────────────────────────────────────────────────── */
 
 .toasts {
   position: fixed;
   z-index: 50;
-  left: 50%;
-  bottom: max(20px, env(safe-area-inset-bottom));
+  inset: auto auto max(20px, env(safe-area-inset-bottom)) 50%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
   translate: -50% 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
   pointer-events: none;
+}
+
+.toasts:not(:popover-open) {
+  display: none;
 }
 
 .toast {

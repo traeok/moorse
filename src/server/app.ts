@@ -2,11 +2,24 @@ import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import { type Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { CONTAINER_ACTIONS, type ContainerAction, type StreamEvent } from "../shared/types";
+import {
+  COMPOSE_ACTIONS,
+  CONTAINER_ACTIONS,
+  type ComposeAction,
+  type ComposeFileKind,
+  type ContainerAction,
+  type StreamEvent,
+} from "../shared/types";
 import type { Env } from "./config";
 import { DockerError } from "./docker";
 import { ConflictError, ForbiddenError, type Hub, NotFoundError, type Viewer } from "./hub";
 import { clampCols, clampRows, type ShellSocketData } from "./shell";
+import {
+  StackConflictError,
+  StackForbiddenError,
+  StackNotFoundError,
+  StackValidationError,
+} from "./stacks";
 import { StaticFiles } from "./static";
 import { errorMessage, log } from "./util";
 
@@ -72,6 +85,14 @@ function isAction(value: string): value is ContainerAction {
   return (CONTAINER_ACTIONS as readonly string[]).includes(value);
 }
 
+function isComposeAction(value: string): value is ComposeAction {
+  return (COMPOSE_ACTIONS as readonly string[]).includes(value);
+}
+
+function isComposeFileKind(value: string): value is ComposeFileKind {
+  return value === "compose" || value === "env";
+}
+
 function sameToken(given: string, expected: string): boolean {
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
@@ -100,6 +121,15 @@ export function createApp(hub: Hub, env: Env) {
     return { user: name ?? login, canAct: actions.enabled && allowed };
   }
 
+  function assertCanMutate(c: AppContext): void {
+    // A custom header cannot be sent across origins without a preflight we never
+    // approve, which keeps other sites from clicking these buttons for the viewer.
+    if (c.req.header("x-moorse") !== "1") throw new HttpError(403, "Missing X-Moorse header");
+    const site = c.req.header("sec-fetch-site");
+    if (site && site !== "same-origin") throw new HttpError(403, "Cross-site requests are refused");
+    if (!viewer(c).canAct) throw new HttpError(403, "This dashboard is read-only for you");
+  }
+
   app.use("*", async (c, next) => {
     await next();
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
@@ -107,9 +137,16 @@ export function createApp(hub: Hub, env: Env) {
 
   app.onError((error, c) => {
     if (error instanceof HttpError) return c.json({ error: error.message }, error.status);
-    if (error instanceof NotFoundError) return c.json({ error: error.message }, 404);
-    if (error instanceof ForbiddenError) return c.json({ error: error.message }, 403);
-    if (error instanceof ConflictError) return c.json({ error: error.message }, 409);
+    if (error instanceof NotFoundError || error instanceof StackNotFoundError) {
+      return c.json({ error: error.message }, 404);
+    }
+    if (error instanceof ForbiddenError || error instanceof StackForbiddenError) {
+      return c.json({ error: error.message }, 403);
+    }
+    if (error instanceof ConflictError || error instanceof StackConflictError) {
+      return c.json({ error: error.message }, 409);
+    }
+    if (error instanceof StackValidationError) return c.json({ error: error.message }, 400);
     if (error instanceof DockerError) {
       const status = error.status === 404 ? 404 : error.status === 409 ? 409 : 502;
       return c.json({ error: error.message }, status);
@@ -167,18 +204,77 @@ export function createApp(hub: Hub, env: Env) {
   });
 
   app.post("/api/machines/:machine/containers/:container/:action", async (c) => {
-    // A custom header cannot be sent across origins without a preflight we never
-    // approve, which keeps other sites from clicking these buttons for the viewer.
-    if (c.req.header("x-moorse") !== "1") throw new HttpError(403, "Missing X-Moorse header");
-    const site = c.req.header("sec-fetch-site");
-    if (site && site !== "same-origin") throw new HttpError(403, "Cross-site requests are refused");
-    if (!viewer(c).canAct) throw new HttpError(403, "This dashboard is read-only for you");
+    assertCanMutate(c);
 
     const action = c.req.param("action");
     if (!isAction(action)) throw new HttpError(400, `Unknown action "${action}"`);
     await hub.action(c.req.param("machine"), c.req.param("container"), action);
     log("info", `${action} ${c.req.param("container").slice(0, 12)} on ${c.req.param("machine")}`);
     return c.json({ ok: true });
+  });
+
+  app.get("/api/machines/:machine/stacks/:stack", async (c) => {
+    c.header("cache-control", "no-store");
+    const detail = await hub.stackDetail(c.req.param("machine"), c.req.param("stack"));
+    return c.json(detail);
+  });
+
+  app.get("/api/machines/:machine/stacks/:stack/env", async (c) => {
+    c.header("cache-control", "no-store");
+    const canReveal = viewer(c).canAct;
+    const envFile = await hub.stackEnv(c.req.param("machine"), c.req.param("stack"), canReveal);
+    return c.json(envFile);
+  });
+
+  app.put("/api/machines/:machine/stacks/:stack/files/:file", async (c) => {
+    assertCanMutate(c);
+    const kind = c.req.param("file");
+    if (!isComposeFileKind(kind)) throw new HttpError(400, `Unknown file "${kind}"`);
+    const body = (await c.req.json().catch(() => null)) as { content?: unknown } | null;
+    if (!body || typeof body.content !== "string") {
+      throw new HttpError(400, "Expected JSON body with string content");
+    }
+    const detail = await hub.saveStackFile(
+      c.req.param("machine"),
+      c.req.param("stack"),
+      kind,
+      body.content,
+    );
+    log("info", `saved ${kind} for stack ${c.req.param("stack")} on ${c.req.param("machine")}`);
+    c.header("cache-control", "no-store");
+    return c.json(detail);
+  });
+
+  app.post("/api/machines/:machine/stacks", async (c) => {
+    assertCanMutate(c);
+    const body = (await c.req.json().catch(() => null)) as {
+      name?: unknown;
+      compose?: unknown;
+      env?: unknown;
+    } | null;
+    if (!body || typeof body.name !== "string" || typeof body.compose !== "string") {
+      throw new HttpError(400, "Expected JSON body with name and compose");
+    }
+    const envContent = typeof body.env === "string" ? body.env : "";
+    const detail = await hub.createStack(
+      c.req.param("machine"),
+      body.name,
+      body.compose,
+      envContent,
+    );
+    log("info", `created stack ${detail.name} on ${c.req.param("machine")}`);
+    c.header("cache-control", "no-store");
+    return c.json(detail, 201);
+  });
+
+  app.post("/api/machines/:machine/stacks/:stack/:action", async (c) => {
+    assertCanMutate(c);
+    const action = c.req.param("action");
+    if (!isComposeAction(action)) throw new HttpError(400, `Unknown compose action "${action}"`);
+    const run = await hub.runStackAction(c.req.param("machine"), c.req.param("stack"), action);
+    log("info", `compose ${action} ${c.req.param("stack")} on ${c.req.param("machine")}`);
+    c.header("cache-control", "no-store");
+    return c.json({ ok: run.status === "done", run });
   });
 
   app.get("/api/machines/:machine/containers/:container/logs", (c) => {
@@ -337,6 +433,72 @@ export function createApp(hub: Hub, env: Env) {
     });
     if (!upgraded) throw new HttpError(426, "WebSocket upgrade required");
     return new Response(null);
+  });
+
+  app.get("/api/agent/stacks/:stack", async (c) => {
+    const machine = hub.localMachineId;
+    if (!machine) throw new HttpError(404, "This moorse has no local machine");
+    c.header("cache-control", "no-store");
+    return c.json(await hub.stackDetail(machine, c.req.param("stack")));
+  });
+
+  app.get("/api/agent/stacks/:stack/env", async (c) => {
+    const machine = hub.localMachineId;
+    if (!machine) throw new HttpError(404, "This moorse has no local machine");
+    const canReveal = actions.enabled && c.req.query("redacted") !== "1";
+    c.header("cache-control", "no-store");
+    return c.json(await hub.stackEnv(machine, c.req.param("stack"), canReveal));
+  });
+
+  app.put("/api/agent/stacks/:stack/files/:file", async (c) => {
+    if (!actions.enabled) throw new HttpError(403, "Actions are turned off on that machine");
+    const machine = hub.localMachineId;
+    if (!machine) throw new HttpError(404, "This moorse has no local machine");
+    const kind = c.req.param("file");
+    if (!isComposeFileKind(kind)) throw new HttpError(400, `Unknown file "${kind}"`);
+    const body = (await c.req.json().catch(() => null)) as { content?: unknown } | null;
+    if (!body || typeof body.content !== "string") {
+      throw new HttpError(400, "Expected JSON body with string content");
+    }
+    const detail = await hub.saveStackFile(machine, c.req.param("stack"), kind, body.content);
+    log("info", `saved ${kind} for stack ${c.req.param("stack")} (via agent)`);
+    c.header("cache-control", "no-store");
+    return c.json(detail);
+  });
+
+  app.post("/api/agent/stacks", async (c) => {
+    if (!actions.enabled) throw new HttpError(403, "Actions are turned off on that machine");
+    const machine = hub.localMachineId;
+    if (!machine) throw new HttpError(404, "This moorse has no local machine");
+    const body = (await c.req.json().catch(() => null)) as {
+      name?: unknown;
+      compose?: unknown;
+      env?: unknown;
+    } | null;
+    if (!body || typeof body.name !== "string" || typeof body.compose !== "string") {
+      throw new HttpError(400, "Expected JSON body with name and compose");
+    }
+    const detail = await hub.createStack(
+      machine,
+      body.name,
+      body.compose,
+      typeof body.env === "string" ? body.env : "",
+    );
+    log("info", `created stack ${detail.name} (via agent)`);
+    c.header("cache-control", "no-store");
+    return c.json(detail, 201);
+  });
+
+  app.post("/api/agent/stacks/:stack/:action", async (c) => {
+    if (!actions.enabled) throw new HttpError(403, "Actions are turned off on that machine");
+    const machine = hub.localMachineId;
+    if (!machine) throw new HttpError(404, "This moorse has no local machine");
+    const action = c.req.param("action");
+    if (!isComposeAction(action)) throw new HttpError(400, `Unknown compose action "${action}"`);
+    const run = await hub.runStackAction(machine, c.req.param("stack"), action);
+    log("info", `compose ${action} ${c.req.param("stack")} (via agent)`);
+    c.header("cache-control", "no-store");
+    return c.json({ ok: run.status === "done", run });
   });
 
   app.all("/api/*", () => {

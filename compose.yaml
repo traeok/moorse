@@ -34,6 +34,8 @@ services:
       MOORSE_HOST_ROOT: /host
       # Set this on a machine another moorse should read (see README, "More machines").
       MOORSE_AGENT_TOKEN: ${MOORSE_AGENT_TOKEN:-}
+      # Optional: directory of Docker Compose stacks (one subfolder per stack).
+      # MOORSE_STACKS: /stacks
 
     volumes:
       # Container list, stats, logs and actions.
@@ -42,3 +44,5 @@ services:
       - /:/host:ro,rslave
       # moorse.yaml and an optional icons folder.
       - ./config:/config
+      # Optional: mount your Compose stacks directory to edit and deploy from moorse.
+      # - /srv/stacks:/stacks

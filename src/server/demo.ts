@@ -1,4 +1,8 @@
+import { extractEnvKeys, redactEnvContent } from "../shared/env";
 import type {
+  ComposeAction,
+  ComposeFileKind,
+  ComposeRun,
   ContainerAction,
   ContainerInfo,
   ContainerState,
@@ -9,10 +13,19 @@ import type {
   MachineInfo,
   ServicePoint,
   ServiceState,
+  StackDetail,
+  StackEnvResponse,
+  StackSummary,
 } from "../shared/types";
 import { createDemoShell } from "./demo-shell";
 import type { ShellOptions, ShellSession } from "./shell";
 import type { LogOptions, MachineSource, SourceEvent } from "./sources";
+import {
+  StackConflictError,
+  StackNotFoundError,
+  validateComposeYaml,
+  validateStackName,
+} from "./stacks";
 
 /**
  * Demo mode: made-up machines, containers and services that move like real
@@ -472,6 +485,136 @@ interface DemoContainer {
   net: Wander;
 }
 
+interface DemoStack {
+  name: string;
+  file: string;
+  compose: string;
+  env: string;
+  hasEnv: boolean;
+  busy: ComposeAction | null;
+  lastRun: ComposeRun | null;
+}
+
+/** Realistic sample `.env` files so the censoring & reveal UX is rich out of the box in demo mode. */
+const DEMO_ENVS: Record<string, string> = {
+  media: [
+    "# Media stack environment",
+    "TZ=America/New_York",
+    "PUID=1000",
+    "PGID=1000",
+    "MEDIA_DIR=/mnt/media",
+    "JELLYFIN_PUBLISHED_URL=https://jellyfin.home.example",
+    "JELLYFIN_API_KEY=jf_9a4c8e21f7b04d16a3e95c10b8f24d71",
+    "",
+  ].join("\n"),
+  immich: [
+    "# Immich photo library secrets",
+    "TZ=America/New_York",
+    "UPLOAD_LOCATION=/mnt/media/photos",
+    "DB_USERNAME=postgres",
+    "DB_DATABASE_NAME=immich",
+    "DB_PASSWORD=im_pg_7xK9mQ2vR4nL8pW1zB5c",
+    "REDIS_PASSWORD=im_vk_3tF6hJ0yD9sA4uN2eM8q",
+    "JWT_SECRET=0f94a2b7c3e18d6590fa31c8e24b7d1a5e83c90f4a21b6d3",
+    "",
+  ].join("\n"),
+  home: [
+    "TZ=America/New_York",
+    "MQTT_USER=homeassistant",
+    "MQTT_PASSWORD=ha_mqtt_8wP3rK5vX1mZ9qL2",
+    "HASS_LONG_LIVED_TOKEN=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo.signature",
+    "",
+  ].join("\n"),
+  docs: [
+    "PAPERLESS_TIME_ZONE=America/New_York",
+    "PAPERLESS_URL=https://paperless.home.example",
+    "PAPERLESS_SECRET_KEY=pl_sec_4nD8vR2kM6xQ1wB9pH3tJ7yF5cL0",
+    "PAPERLESS_OCR_LANGUAGE=eng",
+    "",
+  ].join("\n"),
+  vault: [
+    "DOMAIN=https://vault.home.example",
+    "SIGNUPS_ALLOWED=false",
+    "ADMIN_TOKEN=$argon2id$v=19$m=65540,t=3,p=4$demoHashValueKeepSecret",
+    "SMTP_HOST=smtp.home.example",
+    "SMTP_PASSWORD=vw_smtp_5qW9zX3cV7bN1mK4",
+    "",
+  ].join("\n"),
+  dev: [
+    "TZ=America/New_York",
+    "FORGEJO__security__SECRET_KEY=fg_sec_2hJ6kL0mN4pQ8rS2tU6vW0xY4zA8",
+    "FORGEJO__database__PASSWD=fg_db_9cV3bN7mK1jH5gF9dS3a",
+    "",
+  ].join("\n"),
+  observe: [
+    "GF_SECURITY_ADMIN_USER=admin",
+    "GF_SECURITY_ADMIN_PASSWORD=gf_adm_6rT0yU4iO8pA2sD6fG0h",
+    "PROMETHEUS_RETENTION=30d",
+    "",
+  ].join("\n"),
+  edge: [
+    "CF_DNS_API_TOKEN=cf_dns_1zX5cV9bN3mK7jH1gF5dS9aP3oI7uY1",
+    "ACME_EMAIL=ops@home.example",
+    "",
+  ].join("\n"),
+  reading: [
+    "BASE_URL=https://rss.home.example",
+    "DATABASE_URL=postgres://miniflux:mf_pg_8uI2oP6aS0dF4gH8@db/miniflux",
+    "ADMIN_PASSWORD=mf_adm_3eR7tY1uI5oP9aS3",
+    "",
+  ].join("\n"),
+  backup: [
+    "RESTIC_REPOSITORY=rest:http://nas:8001/atlas",
+    "RESTIC_PASSWORD=rs_enc_7qW1eR5tY9uI3oP7aS1dF5gH9jK3",
+    "BACKUP_RETENTION_DAYS=30",
+    "",
+  ].join("\n"),
+  shares: [
+    "TZ=America/New_York",
+    "SAMBA_USER=media",
+    "SAMBA_PASS=smb_share_4mN8bV2cX6zL0kJ4",
+    "",
+  ].join("\n"),
+  sync: ["PUID=1000", "PGID=1000", "SYNCTHING_API_KEY=st_api_5pO9iU3yT7rE1wQ5aS9dF3gH", ""].join(
+    "\n",
+  ),
+  disks: ["TZ=America/New_York", "SCRUTINY_NOTIFY_TOKEN=sc_ntf_2aS6dF0gH4jK8lZ2xC6v", ""].join(
+    "\n",
+  ),
+};
+
+function buildDemoCompose(project: string, containers: DemoContainerSpec[]): string {
+  const lines: string[] = ["services:"];
+  const envKeys = extractEnvKeys(DEMO_ENVS[project] ?? "");
+  for (const c of containers) {
+    lines.push(`  ${c.name}:`);
+    lines.push(`    image: ${c.image}`);
+    lines.push(`    container_name: ${c.name}`);
+    lines.push(`    restart: ${c.state === "exited" ? "no" : "unless-stopped"}`);
+    if (c.ports && c.ports.length > 0) {
+      lines.push("    ports:");
+      for (const [host, ctr] of c.ports) {
+        lines.push(`      - "${host}:${ctr}"`);
+      }
+    }
+    if (envKeys.length > 0 && c === containers[0]) {
+      lines.push("    env_file:");
+      lines.push("      - .env");
+      lines.push("    environment:");
+      for (const key of envKeys.slice(0, 3)) {
+        lines.push(`      - ${key}=\${${key}}`);
+      }
+    }
+    if (c.label || c.url) {
+      lines.push("    labels:");
+      if (c.label) lines.push(`      moorse.name: ${c.label}`);
+      if (c.url) lines.push(`      moorse.url: ${c.url}`);
+    }
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+
 export class DemoSource implements MachineSource {
   private readonly rand: () => number;
   private readonly cpu: Wander;
@@ -480,6 +623,7 @@ export class DemoSource implements MachineSource {
   private readonly temp: Wander;
   private readonly gpu: DemoGpu | null;
   private readonly containers: DemoContainer[];
+  private readonly stacks = new Map<string, DemoStack>();
   private readonly bootTime: number;
   private coreBias: number[];
   private burst = 0;
@@ -515,6 +659,27 @@ export class DemoSource implements MachineSource {
       mem: new Wander(this.rand, c.mem, c.mem * 0.006, 0.03),
       net: new Wander(this.rand, c.net ?? 4000, (c.net ?? 4000) * 0.15, 0.1),
     }));
+
+    // Build a realistic Compose stack for every project represented on this demo machine.
+    const byProject = new Map<string, DemoContainerSpec[]>();
+    for (const c of spec.containers) {
+      if (!c.project) continue;
+      const list = byProject.get(c.project) ?? [];
+      list.push(c);
+      byProject.set(c.project, list);
+    }
+    for (const [project, list] of byProject) {
+      const env = DEMO_ENVS[project] ?? "";
+      this.stacks.set(project, {
+        name: project,
+        file: "compose.yaml",
+        compose: buildDemoCompose(project, list),
+        env,
+        hasEnv: env.length > 0,
+        busy: null,
+        lastRun: null,
+      });
+    }
   }
 
   start(emit: (event: SourceEvent) => void): void {
@@ -529,6 +694,7 @@ export class DemoSource implements MachineSource {
       if (i % containerEvery === 0 && i <= 150 * containerEvery) this.tickContainers();
     }
     emit({ type: "status", online: true, error: null });
+    this.emitStacks();
     this.timers.push(
       setInterval(() => this.tickSystem(Date.now()), this.interval),
       setInterval(() => this.tickContainers(), Math.max(this.interval * 2, 4000)),
@@ -732,6 +898,170 @@ export class DemoSource implements MachineSource {
       this.spec.info,
       options,
     );
+  }
+
+  private emitStacks(): void {
+    const stacks: StackSummary[] = [...this.stacks.values()]
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+      .map((s) => ({
+        name: s.name,
+        file: s.file,
+        hasEnv: s.hasEnv,
+        readable: true,
+        editable: true,
+        self: false,
+        busy: s.busy,
+        lastRun: s.lastRun,
+      }));
+    this.emit({ type: "stacks", stacks, canCreateStack: true });
+  }
+
+  private requireStack(name: string): DemoStack {
+    const stack = this.stacks.get(name);
+    if (!stack) throw new StackNotFoundError(`No stack "${name}"`);
+    return stack;
+  }
+
+  private toDetail(stack: DemoStack): StackDetail {
+    return {
+      name: stack.name,
+      file: stack.file,
+      hasEnv: stack.hasEnv,
+      readable: true,
+      editable: true,
+      self: false,
+      busy: stack.busy,
+      lastRun: stack.lastRun,
+      compose: stack.compose,
+      envKeys: extractEnvKeys(stack.env),
+      reason: null,
+    };
+  }
+
+  async stackDetail(name: string): Promise<StackDetail> {
+    return this.toDetail(this.requireStack(name));
+  }
+
+  async stackEnv(name: string, canReveal: boolean): Promise<StackEnvResponse> {
+    const stack = this.requireStack(name);
+    return {
+      exists: stack.hasEnv,
+      canReveal,
+      content: canReveal ? stack.env : redactEnvContent(stack.env),
+    };
+  }
+
+  async saveStackFile(name: string, kind: ComposeFileKind, content: string): Promise<StackDetail> {
+    const stack = this.requireStack(name);
+    if (kind === "compose") {
+      validateComposeYaml(content);
+      stack.compose = content;
+    } else {
+      stack.env = content;
+      stack.hasEnv = true;
+    }
+    this.emitStacks();
+    return this.toDetail(stack);
+  }
+
+  async createStack(nameInput: string, compose: string, envContent = ""): Promise<StackDetail> {
+    const name = validateStackName(nameInput);
+    if (this.stacks.has(name)) {
+      throw new StackConflictError(`Stack "${name}" already exists`);
+    }
+    validateComposeYaml(compose);
+    const stack: DemoStack = {
+      name,
+      file: "compose.yaml",
+      compose,
+      env: envContent,
+      hasEnv: envContent.trim().length > 0,
+      busy: null,
+      lastRun: null,
+    };
+    this.stacks.set(name, stack);
+    this.emitStacks();
+    return this.toDetail(stack);
+  }
+
+  async runStackAction(name: string, action: ComposeAction): Promise<ComposeRun> {
+    const stack = this.requireStack(name);
+    if (stack.busy) {
+      throw new StackConflictError(`Stack "${name}" is already running ${stack.busy}`);
+    }
+    const members = this.containers.filter((c) => c.spec.project === name);
+    const command =
+      action === "deploy"
+        ? "docker compose up --detach"
+        : action === "update"
+          ? "docker compose pull && docker compose up --detach"
+          : action === "stop"
+            ? "docker compose stop"
+            : "docker compose down";
+
+    const run: ComposeRun = {
+      action,
+      command,
+      status: "running",
+      exitCode: null,
+      startedAt: Date.now(),
+      finishedAt: null,
+      lines: [{ t: Date.now(), stream: "command", text: `$ ${command}` }],
+    };
+    stack.busy = action;
+    stack.lastRun = run;
+    this.emitStacks();
+
+    const step = async (text: string, delay = 180) => {
+      await Bun.sleep(delay);
+      run.lines.push({ t: Date.now(), stream: "stdout", text });
+      this.emitStacks();
+    };
+
+    if (action === "update") {
+      for (const c of members) {
+        await step(`✔ ${c.spec.name} Pulled (${c.spec.image})`, 220);
+      }
+    }
+
+    const now = Date.now();
+    if (action === "deploy" || action === "update") {
+      if (members.length === 0) {
+        await step(`✔ Network ${name}_default Created`, 160);
+        await step(`✔ Stack ${name} Ready`, 160);
+      } else {
+        for (const c of members) {
+          c.state = "running";
+          c.exitCode = null;
+          c.startedAt = now;
+          await step(`✔ Container ${c.spec.name} Started`, 180);
+        }
+      }
+    } else if (action === "stop") {
+      for (const c of members) {
+        c.state = "exited";
+        c.exitCode = 0;
+        c.finishedAt = now;
+        await step(`✔ Container ${c.spec.name} Stopped`, 160);
+      }
+    } else {
+      for (const c of members) {
+        c.state = "exited";
+        c.exitCode = 0;
+        c.finishedAt = now;
+        await step(`✔ Container ${c.spec.name} Removed`, 160);
+      }
+      await step(`✔ Network ${name}_default Removed`, 140);
+    }
+
+    await step("Demo mode: simulated compose output (no host files changed).", 80);
+    run.status = "done";
+    run.exitCode = 0;
+    run.finishedAt = Date.now();
+    stack.busy = null;
+    this.tickContainers();
+    this.emitStacks();
+    return run;
   }
 }
 

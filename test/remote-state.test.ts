@@ -107,6 +107,8 @@ const GOOD: AgentState = {
   fs: [{ mount: "/", device: "/dev/sda1", type: "ext4", total: 1000, used: 400, avail: 600 }],
   docker: { available: true, error: null },
   containers: [CONTAINER, STOPPED],
+  stacks: [],
+  canCreateStack: false,
 };
 
 const GPU: GpuReading = {
@@ -661,6 +663,8 @@ describe("a good answer", () => {
         },
         STOPPED,
       ],
+      stacks: [],
+      canCreateStack: false,
     });
     expect(history.t).toHaveLength(3);
     expect(history.cpu).toEqual([12.5, 12.5, 12.5]);

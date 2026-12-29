@@ -19,6 +19,8 @@ export interface Env {
   dockerHost: string | null;
   /** Enables the `/api/agent` endpoints another moorse can read this machine through. */
   agentToken: string | null;
+  /** Optional directory containing Compose stacks (one subdirectory per stack). */
+  stacksDir: string | null;
   demo: boolean;
   staticDir: string;
   /** Believe Tailscale identity headers from any peer, not just a proxy on this machine. */
@@ -37,6 +39,7 @@ export function readEnv(env: Record<string, string | undefined> = process.env): 
     hostRoot: (env.MOORSE_HOST_ROOT ?? "").replace(/\/+$/, ""),
     dockerHost: env.DOCKER_HOST?.trim() || null,
     agentToken: env.MOORSE_AGENT_TOKEN?.trim() || null,
+    stacksDir: env.MOORSE_STACKS?.trim() ? resolve(env.MOORSE_STACKS.trim()) : null,
     demo: truthy(env.MOORSE_DEMO),
     staticDir: resolve(env.MOORSE_STATIC ?? defaultStaticDir()),
     trustProxy: truthy(env.MOORSE_TRUST_PROXY),
@@ -200,6 +203,12 @@ const ConfigSchema = z.strictObject({
     })
     .prefault({}),
   services: z.array(ServiceSchema).default([]),
+  stacks: z
+    .strictObject({
+      /** Directory holding one subfolder per Compose stack (e.g. /stacks). */
+      dir: optionalText,
+    })
+    .prefault({}),
   actions: z
     .strictObject({
       enabled: z.boolean().default(true),

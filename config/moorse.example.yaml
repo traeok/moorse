@@ -97,6 +97,11 @@ services: []
 #   /icons/mine.svg          a file you put in config/icons/
 # With no icon, a monogram is drawn from the name.
 
+# Compose stacks: one subfolder per stack containing compose.yaml and optional .env.
+# Leave unset to discover stacks from running containers' Compose labels only.
+# stacks:
+#   dir: /stacks
+
 # Starting, stopping and restarting containers from the dashboard.
 actions:
   enabled: true

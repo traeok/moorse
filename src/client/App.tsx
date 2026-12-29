@@ -9,6 +9,7 @@ import { defaultLayout, rowsFor } from "./lib/layout";
 import { ALL_MACHINES } from "./lib/machines";
 import { containerStatus } from "./lib/status";
 import { Overview } from "./Overview";
+import { StackSheet } from "./StackSheet";
 import { connect, useStore } from "./store";
 import { BusiestTile } from "./tiles/BusiestTile";
 import { ContainersTile } from "./tiles/ContainersTile";
@@ -63,6 +64,7 @@ export function App() {
         <MachineGrid dash={dash} machine={machine} window={window} />
       )}
       <ContainerSheet />
+      <StackSheet />
       <Toasts />
       <Tips />
     </div>
