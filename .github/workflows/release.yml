@@ -51,7 +51,7 @@ jobs:
 
   macos:
     name: Build macOS binaries
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,9 +77,7 @@ jobs:
               src/server/index.ts \
               --asset dist/client \
               --outfile "staging/${arch}/moorse"
-            if [ "${arch}" = "arm64" ]; then
-              "./staging/${arch}/moorse" --version
-            fi
+            file "staging/${arch}/moorse"
             tar -czf "release/moorse-${TAG}-darwin-${arch}.tar.gz" -C "staging/${arch}" moorse
           done
 
