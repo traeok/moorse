@@ -16,7 +16,7 @@ const RETRY = 5_000;
 /** Long enough for a probe on a local socket to be answered and reported. */
 const LANDED = 300;
 
-const dir = mkdtempSync(join(tmpdir(), "dotdash-docker-retry-"));
+const dir = mkdtempSync(join(tmpdir(), "moorse-docker-retry-"));
 let warnings: string[] = [];
 let quiet: ReturnType<typeof spyOn>;
 beforeAll(() => {

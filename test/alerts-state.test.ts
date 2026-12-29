@@ -12,7 +12,7 @@ import { applyCheck, initialService } from "../src/server/services";
  */
 
 const YAML =
-  "alerts:\n  ntfy:\n    url: https://ntfy.example\n    topic: dotdash\n" +
+  "alerts:\n  ntfy:\n    url: https://ntfy.example\n    topic: moorse\n" +
   "services:\n  - name: App\n    url: https://app.example\n  - name: NAS\n    tcp: nas.example:445\n";
 
 class Inbox implements Notifier {
@@ -38,7 +38,7 @@ afterAll(() => {
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), "dotdash-alerts-state-"));
+  const dir = mkdtempSync(join(tmpdir(), "moorse-alerts-state-"));
   dirs.push(dir);
   return dir;
 }
@@ -56,7 +56,7 @@ afterEach(() => {
   warn.mockRestore();
 });
 
-/** One run of dot.dash over a state file, with the clock where the test puts it. */
+/** One run of moorse over a state file, with the clock where the test puts it. */
 function start(path: string, t = 1_000_000) {
   const config = parseConfig(YAML, "/config", {});
   const clock = { t };
@@ -77,17 +77,17 @@ function start(path: string, t = 1_000_000) {
 
 const saved = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 
-describe("DOTDASH_STATE", () => {
+describe("MOORSE_STATE", () => {
   test("unset, the state file is alerts-state.json next to the config file", () => {
     expect(readEnv({}).statePath).toBe(resolve("config/alerts-state.json"));
-    expect(readEnv({ DOTDASH_CONFIG: "/srv/dotdash/dotdash.yaml" }).statePath).toBe(
-      "/srv/dotdash/alerts-state.json",
+    expect(readEnv({ MOORSE_CONFIG: "/srv/moorse/moorse.yaml" }).statePath).toBe(
+      "/srv/moorse/alerts-state.json",
     );
   });
 
   test("empty counts as unset", () => {
-    for (const DOTDASH_STATE of ["", "   "]) {
-      expect(readEnv({ DOTDASH_CONFIG: "/config/dotdash.yaml", DOTDASH_STATE }).statePath).toBe(
+    for (const MOORSE_STATE of ["", "   "]) {
+      expect(readEnv({ MOORSE_CONFIG: "/config/moorse.yaml", MOORSE_STATE }).statePath).toBe(
         "/config/alerts-state.json",
       );
     }
@@ -95,13 +95,13 @@ describe("DOTDASH_STATE", () => {
 
   test("set, it is the path of the file, wherever the config file is", () => {
     const env = readEnv({
-      DOTDASH_CONFIG: "/config/dotdash.yaml",
-      DOTDASH_STATE: "/var/lib/dotdash/alerts-state.json",
+      MOORSE_CONFIG: "/config/moorse.yaml",
+      MOORSE_STATE: "/var/lib/moorse/alerts-state.json",
     });
-    expect(env.statePath).toBe("/var/lib/dotdash/alerts-state.json");
-    expect(env.configPath).toBe("/config/dotdash.yaml");
-    // Resolved like the config path, so a relative one is relative to where dot.dash runs.
-    expect(readEnv({ DOTDASH_STATE: "state/alerts.json" }).statePath).toBe(
+    expect(env.statePath).toBe("/var/lib/moorse/alerts-state.json");
+    expect(env.configPath).toBe("/config/moorse.yaml");
+    // Resolved like the config path, so a relative one is relative to where moorse runs.
+    expect(readEnv({ MOORSE_STATE: "state/alerts.json" }).statePath).toBe(
       resolve("state/alerts.json"),
     );
   });
@@ -189,7 +189,7 @@ describe("a state file that cannot be written", () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toStartWith(`Could not save open alerts to ${path}: E`);
     expect(warnings[0]).toEndWith(
-      ". They will be sent again after a restart; make the directory writable or set DOTDASH_STATE",
+      ". They will be sent again after a restart; make the directory writable or set MOORSE_STATE",
     );
     expect(warnings[0]).not.toContain("\n");
   });

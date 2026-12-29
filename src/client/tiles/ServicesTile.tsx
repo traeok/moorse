@@ -48,7 +48,7 @@ export function ServicesTile({ spec, services, order }: ServicesTileProps) {
           <div className="grid flex-1 place-items-center px-6 pb-6 text-center">
             <div>
               <p className="text-[14px] text-ink-2">No services yet</p>
-              <p className="meta mt-1">Add some under services in dotdash.yaml</p>
+              <p className="meta mt-1">Add some under services in moorse.yaml</p>
             </div>
           </div>
         ) : (

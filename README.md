@@ -1,13 +1,12 @@
-<h1 align="center">
-  <img src="docs/logo.png" width="144" height="144" alt=""><br>
-  dot.dash
-</h1>
+<p align="center">
+  <img src="docs/banner.jpg" alt="moorse">
+</p>
 
 One screen for a self-hosted machine: its vitals, every container on it, and
 the services you care about. Start, stop and restart containers, read their
 logs, and jump to their web interfaces.
 
-![dot.dash showing two machines, sixteen containers and eleven services](docs/screenshot.jpg)
+![moorse showing two machines, sixteen containers and eleven services](docs/screenshot.jpg)
 
 It is built to sit behind `tailscale serve`, so the dashboard for a machine
 lives at that machine's own address, `https://server.your-tailnet.ts.net`, and
@@ -21,7 +20,7 @@ only people on your tailnet can reach it.
 - **Services** checked over HTTP or TCP on their own schedule, each with its
   recent history drawn as Morse: a dot for every answer, a dash for every miss
 - **More machines** in the same dashboard, [side by side](docs/screenshot-machines.jpg)
-  or one at a time, each read from a dot.dash running there
+  or one at a time, each read from a moorse running there
 - **No database, no accounts, no telemetry.** One process, one optional YAML
   file, and history that lives in memory. All it writes to disk is one small
   state file, and only once [alerts](#alerts) are set up
@@ -61,7 +60,7 @@ This runs the whole interface on made-up machines and containers.
 
 ## On a Mac
 
-Containers on a Mac run inside a Linux virtual machine, so a dot.dash in Docker
+Containers on a Mac run inside a Linux virtual machine, so a moorse in Docker
 reports that machine's CPU, memory and network rather than the Mac's. Run it
 natively instead. It finds the socket of Docker Desktop, OrbStack or Colima by
 itself.
@@ -72,19 +71,19 @@ keep it running from login:
 ```bash
 bun install && bun run build:mac
 
-mkdir -p ~/.local/bin ~/.config/dotdash ~/Library/Logs/dotdash ~/Library/LaunchAgents
-cp dist/dotdash ~/.local/bin/
-sed "s|__HOME__|$HOME|g" contrib/macos/dev.dotdash.plist > ~/Library/LaunchAgents/dev.dotdash.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.dotdash.plist
-launchctl kickstart gui/$(id -u)/dev.dotdash
+mkdir -p ~/.local/bin ~/.config/moorse ~/Library/Logs/moorse ~/Library/LaunchAgents
+cp dist/moorse ~/.local/bin/
+sed "s|__HOME__|$HOME|g" contrib/macos/dev.moorse.plist > ~/Library/LaunchAgents/dev.moorse.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.moorse.plist
+launchctl kickstart gui/$(id -u)/dev.moorse
 ```
 
 The dashboard is now on `http://127.0.0.1:7070`, and `tailscale serve --bg 7070`
 publishes it as it does on Linux. Its configuration goes in
-`~/.config/dotdash/dotdash.yaml`, environment variables in `~/.config/dotdash/.env`,
-and its log is in `~/Library/Logs/dotdash`. After changing `.env` or the
-executable, restart it with `launchctl kickstart -k gui/$(id -u)/dev.dotdash`. To
-remove it, run `launchctl bootout gui/$(id -u)/dev.dotdash` and delete the files.
+`~/.config/moorse/moorse.yaml`, environment variables in `~/.config/moorse/.env`,
+and its log is in `~/Library/Logs/moorse`. After changing `.env` or the
+executable, restart it with `launchctl kickstart -k gui/$(id -u)/dev.moorse`. To
+remove it, run `launchctl bootout gui/$(id -u)/dev.moorse` and delete the files.
 
 Memory in use is counted the way Activity Monitor counts it. macOS has no public
 way to read the CPU temperature, so it is shown only when
@@ -94,16 +93,16 @@ A container's memory limit is that of the virtual machine unless it has its own.
 
 ### Keeping the dashboard in Docker
 
-The native dot.dash can also be the agent that a dashboard in a container reads.
+The native moorse can also be the agent that a dashboard in a container reads.
 Give it a token and restart it:
 
 ```bash
-(umask 077; echo "DOTDASH_AGENT_TOKEN=$(openssl rand -hex 32)" >> ~/.config/dotdash/.env)
-launchctl kickstart -k gui/$(id -u)/dev.dotdash
+(umask 077; echo "MOORSE_AGENT_TOKEN=$(openssl rand -hex 32)" >> ~/.config/moorse/.env)
+launchctl kickstart -k gui/$(id -u)/dev.moorse
 ```
 
 Put the same token in the dashboard's `.env` as `MAC_AGENT_TOKEN`, and point its
-`config/dotdash.yaml` at the Mac:
+`config/moorse.yaml` at the Mac:
 
 ```yaml
 machines:
@@ -117,7 +116,7 @@ socket nor the host's files, because the agent supplies the containers too:
 
 ```yaml
 services:
-  dotdash:
+  moorse:
     build: .
     env_file: .env
     ports:
@@ -134,10 +133,10 @@ container is like any other, so stopping it from there takes the dashboard down.
 Everything is optional. To change something, copy the example and edit it:
 
 ```bash
-cp config/dotdash.example.yaml config/dotdash.yaml
+cp config/moorse.example.yaml config/moorse.yaml
 ```
 
-[`config/dotdash.example.yaml`](config/dotdash.example.yaml) documents every
+[`config/moorse.example.yaml`](config/moorse.example.yaml) documents every
 key. Saving the file applies it straight away; if it has a mistake, the log says
 what is wrong and the previous configuration keeps running.
 
@@ -151,19 +150,19 @@ services:
   jellyfin:
     image: jellyfin/jellyfin
     labels:
-      dotdash.name: Jellyfin
-      dotdash.url: https://jellyfin.your-tailnet.ts.net
-      dotdash.icon: di:jellyfin
-      dotdash.group: Media
+      moorse.name: Jellyfin
+      moorse.url: https://jellyfin.your-tailnet.ts.net
+      moorse.icon: di:jellyfin
+      moorse.group: Media
 ```
 
-| Label           | What it does                                                                           |
-| --------------- | -------------------------------------------------------------------------------------- |
-| `dotdash.name`  | Display name                                                                           |
-| `dotdash.url`   | Where "open" goes: a whole address with its `http://` or `https://`                    |
-| `dotdash.icon`  | `di:<name>` from [dashboard-icons][di], an https address, or a file in `config/icons/` |
-| `dotdash.group` | Group name                                                                             |
-| `dotdash.hide`  | `"true"` leaves the container off the dashboard                                        |
+| Label          | What it does                                                                           |
+| -------------- | -------------------------------------------------------------------------------------- |
+| `moorse.name`  | Display name                                                                           |
+| `moorse.url`   | Where "open" goes: a whole address with its `http://` or `https://`                    |
+| `moorse.icon`  | `di:<name>` from [dashboard-icons][di], an https address, or a file in `config/icons/` |
+| `moorse.group` | Group name                                                                             |
+| `moorse.hide`  | `"true"` leaves the container off the dashboard                                        |
 
 The same can be set per container name under `containers.overrides` in the
 config file, which wins over labels. A container with no `url` links to its
@@ -194,7 +193,7 @@ services:
 ```
 
 An HTTP service is up when it answers with a status under 400, or with what you
-list in `expect`. Checks run from the dot.dash container, which shares the
+list in `expect`. Checks run from the moorse container, which shares the
 host's network, so `127.0.0.1` and LAN names resolve the way they do on the host.
 A `url` that is checked has to be an `http://` or `https://` address; with `tcp`
 or a `check` address of its own it is only where a click goes, and can be any
@@ -211,17 +210,17 @@ actions:
     - you@example.com
 ```
 
-`tailscale serve` tells dot.dash who is looking, so the people listed get the
+`tailscale serve` tells moorse who is looking, so the people listed get the
 buttons and everyone else gets a read-only view. `actions.enabled: false` makes
 it read-only for everybody.
 
 ### More machines
 
-Run dot.dash on each machine. On the ones you want to read from elsewhere, set a
+Run moorse on each machine. On the ones you want to read from elsewhere, set a
 token before starting it:
 
 ```bash
-echo "DOTDASH_AGENT_TOKEN=$(openssl rand -hex 32)" >> .env
+echo "MOORSE_AGENT_TOKEN=$(openssl rand -hex 32)" >> .env
 docker compose up -d
 ```
 
@@ -238,14 +237,14 @@ machines:
 
 with `NAS_AGENT_TOKEN=...` in that machine's `.env`, which Compose passes to the
 container. Vitals, containers, logs and actions for `nas` then go through its
-dot.dash. The agent endpoints do not exist on a machine until a token is set
+moorse. The agent endpoints do not exist on a machine until a token is set
 there.
 
-The machines need not run the same version of dot.dash. What another one sends is
+The machines need not run the same version of moorse. What another one sends is
 checked before any of it is shown: what this version does not know is left out,
 and what an older one does not send yet is filled in. An answer that cannot be
 read counts as the machine being unreachable, with the reason on the dashboard
-and in the log, such as `nas sent an answer dot.dash could not read
+and in the log, such as `nas sent an answer moorse could not read
 (containers[2].ports: expected array)`.
 
 With more than one machine, the dashboard opens on all of them side by side,
@@ -258,7 +257,7 @@ browser remembers which you were looking at.
 
 ### Alerts
 
-dot.dash can send a push notification to your phone when something goes down,
+moorse can send a push notification to your phone when something goes down,
 and one more when it is back, with nothing in between. It publishes to an
 [ntfy](https://ntfy.sh) server you run yourself; the ntfy app on your phone
 subscribes to it.
@@ -267,7 +266,7 @@ subscribes to it.
 alerts:
   ntfy:
     url: https://ntfy.your-tailnet.ts.net
-    topic: dotdash
+    topic: moorse
     token: ${NTFY_TOKEN}
   link: https://server.your-tailnet.ts.net # where tapping a notification goes
 ```
@@ -286,14 +285,14 @@ Stopping a container is not an error: an exit code of 0, or of the signals
 Docker says the kernel killed it for memory. A container that crashes and is
 restarted over and over is one alert, since it is only back once it stays up.
 While a machine is not answering, nothing is said about its containers.
-A container that had already stopped with an error when dot.dash starts, or
+A container that had already stopped with an error when moorse starts, or
 when alerts are first switched on, stays quiet until it has been seen in
-another state. The price is that a crash while dot.dash was not running goes
+another state. The price is that a crash while moorse was not running goes
 unreported, unless its alert was open from before.
 
-Docker only counts as down on a machine where it has answered since dot.dash
+Docker only counts as down on a machine where it has answered since moorse
 started, so a machine without Docker stays quiet. The price is that Docker
-already being down when dot.dash starts goes unreported, unless its alert was
+already being down when moorse starts goes unreported, unless its alert was
 open from before.
 
 Turn alerts off where you do not want them:
@@ -317,32 +316,32 @@ services:
     alerts: false
 ```
 
-A single container can also be muted with the label `dotdash.alerts: "false"`,
+A single container can also be muted with the label `moorse.alerts: "false"`,
 or `alerts: false` under `containers.overrides` on the machine it runs on.
 
 Alerts that are open are kept in `alerts-state.json` next to the config file,
-so restarting dot.dash or editing the config does not send them again. Notices
+so restarting moorse or editing the config does not send them again. Notices
 that have not been delivered yet are kept there too, so they still go out, in
-order, if dot.dash restarts while ntfy cannot be reached.
+order, if moorse restarts while ntfy cannot be reached.
 
-dot.dash has to be able to write in that directory. Where it cannot, as with a
+moorse has to be able to write in that directory. Where it cannot, as with a
 read-only config directory or the image's `/config` mounted `:ro`, set
-`DOTDASH_STATE` to the path of the file in a place it can write to. In a
+`MOORSE_STATE` to the path of the file in a place it can write to. In a
 container that place should be a volume, so the file outlasts the container:
 
 ```yaml
 services:
-  dotdash:
+  moorse:
     environment:
-      DOTDASH_STATE: /state/alerts-state.json
+      MOORSE_STATE: /state/alerts-state.json
     volumes:
       - ./config:/config:ro
       - ./state:/state
 ```
 
 A file that cannot be saved is one warning in the log, and open alerts are then
-sent again after a restart. A file that cannot be read, or is not what dot.dash
-wrote, is ignored with a warning: dot.dash starts with no open alerts and
+sent again after a restart. A file that cannot be read, or is not what moorse
+wrote, is ignored with a warning: moorse starts with no open alerts and
 replaces it at the next save.
 
 A notice that cannot be delivered is tried again every 30 seconds, for up to
@@ -356,7 +355,7 @@ arrived.
 
 #### Who watches the watcher
 
-A dot.dash cannot report its own machine going down. Have a dot.dash on a
+A moorse cannot report its own machine going down. Have a moorse on a
 second machine read the first one and alert only on whether it answers, so
 the two do not both report the same containers:
 
@@ -370,10 +369,10 @@ machines:
     token: ${MAIN_AGENT_TOKEN}
     alerts: { containers: false }
 alerts:
-  ntfy: { url: https://ntfy.your-tailnet.ts.net, topic: dotdash, token: "${NTFY_TOKEN}" }
+  ntfy: { url: https://ntfy.your-tailnet.ts.net, topic: moorse, token: "${NTFY_TOKEN}" }
 ```
 
-The main machine needs `DOTDASH_AGENT_TOKEN` set for that, as in
+The main machine needs `MOORSE_AGENT_TOKEN` set for that, as in
 [More machines](#more-machines).
 
 #### Where to run ntfy
@@ -382,39 +381,39 @@ Not on a machine it reports on. If ntfy runs on the main machine, the alert
 that the main machine is down has nowhere to go, and the same holds for the
 second machine. A small cloud server on your tailnet suits it: it stays up
 through power and internet outages at home, which are exactly when you want
-to hear something. Run it with `auth-default-access: deny-all`, give dot.dash
+to hear something. Run it with `auth-default-access: deny-all`, give moorse
 a token that may only publish to the topic, and publish it with
-`tailscale serve` like dot.dash. A phone with Tailscale connected then reaches
+`tailscale serve` like moorse. A phone with Tailscale connected then reaches
 it; on iPhone, also set `upstream-base-url: https://ntfy.sh` in ntfy's
 `server.yml` so iOS delivers notifications instantly. Only a message id goes
 through ntfy.sh; the phone fetches the text from your server.
 
 ### Environment
 
-| Variable              | Default                       | Meaning                                             |
-| --------------------- | ----------------------------- | --------------------------------------------------- |
-| `DOTDASH_HOST`        | `127.0.0.1`                   | Address to listen on                                |
-| `DOTDASH_PORT`        | `7070`                        | Port to listen on                                   |
-| `DOTDASH_CONFIG`      | `config/dotdash.yaml`         | Config file (`/config/dotdash.yaml` in the image)   |
-| `DOTDASH_STATE`       | next to the config file       | Alerts state file, when that directory is read-only |
-| `DOTDASH_HOST_ROOT`   | empty                         | Where the host's `/` is mounted inside a container  |
-| `DOCKER_HOST`         | `unix:///var/run/docker.sock` | Engine API: a unix socket, `tcp://` or `http://`    |
-| `DOTDASH_AGENT_TOKEN` | empty                         | Turns on the agent endpoints for another dot.dash   |
-| `DOTDASH_TRUST_PROXY` | off                           | Believe Tailscale identity headers from any address |
-| `DOTDASH_DEMO`        | off                           | Show made-up data                                   |
+| Variable             | Default                       | Meaning                                             |
+| -------------------- | ----------------------------- | --------------------------------------------------- |
+| `MOORSE_HOST`        | `127.0.0.1`                   | Address to listen on                                |
+| `MOORSE_PORT`        | `7070`                        | Port to listen on                                   |
+| `MOORSE_CONFIG`      | `config/moorse.yaml`          | Config file (`/config/moorse.yaml` in the image)    |
+| `MOORSE_STATE`       | next to the config file       | Alerts state file, when that directory is read-only |
+| `MOORSE_HOST_ROOT`   | empty                         | Where the host's `/` is mounted inside a container  |
+| `DOCKER_HOST`        | `unix:///var/run/docker.sock` | Engine API: a unix socket, `tcp://` or `http://`    |
+| `MOORSE_AGENT_TOKEN` | empty                         | Turns on the agent endpoints for another moorse     |
+| `MOORSE_TRUST_PROXY` | off                           | Believe Tailscale identity headers from any address |
+| `MOORSE_DEMO`        | off                           | Show made-up data                                   |
 
 ## Security
 
-dot.dash controls containers, so treat access to it like access to the Docker
+moorse controls containers, so treat access to it like access to the Docker
 socket.
 
-- It listens on loopback unless you change `DOTDASH_HOST`. Put `tailscale serve`
+- It listens on loopback unless you change `MOORSE_HOST`. Put `tailscale serve`
   or another authenticating proxy in front; do not expose the port itself.
 - Actions need a header that a page on another site cannot send, and are refused
   when the browser reports a cross-site request.
 - Tailscale's identity headers are believed only when the request comes from a
   proxy on the same machine. If your proxy runs elsewhere, set
-  `DOTDASH_TRUST_PROXY=1` and make sure nothing else can reach the port.
+  `MOORSE_TRUST_PROXY=1` and make sure nothing else can reach the port.
 - The dashboard can start, stop, restart, pause and resume containers. It cannot
   remove them, run commands in them or change them, and it will not stop the
   container it runs in.
@@ -453,7 +452,7 @@ bun run typecheck
 bun run lint
 ```
 
-Outside a container, dot.dash reads the machine it runs on directly. It needs
+Outside a container, moorse reads the machine it runs on directly. It needs
 to be able to open the Docker socket to list containers; without that, the
 vitals still work and the containers tile says what went wrong. Podman's
 Docker-compatible socket works as well: start it with `podman system service`
@@ -481,4 +480,4 @@ uses.
 
 ## License
 
-dot.dash is released under the [MIT License](LICENSE).
+moorse is released under the [MIT License](LICENSE).

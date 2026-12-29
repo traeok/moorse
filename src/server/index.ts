@@ -46,7 +46,7 @@ const server = Bun.serve({
     runtime.app.fetch(request, { peer: server.requestIP(request)?.address ?? null }),
 });
 
-log("info", `dot.dash ${VERSION} listening on http://${server.hostname}:${server.port}`);
+log("info", `moorse ${VERSION} listening on http://${server.hostname}:${server.port}`);
 alerts?.start();
 if (env.demo) log("info", "Demo mode: showing made-up machines, containers and services");
 else if (!existsSync(env.configPath)) {

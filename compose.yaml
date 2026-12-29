@@ -1,4 +1,4 @@
-# dot.dash on one machine, reachable only from that machine until you put
+# moorse on one machine, reachable only from that machine until you put
 # `tailscale serve` (or another reverse proxy) in front of it:
 #
 #   docker compose up -d
@@ -10,10 +10,10 @@
 # report the VM's vitals, not the Mac's: see README, "On a Mac".
 
 services:
-  dotdash:
+  moorse:
     build: .
-    image: dot.dash:latest
-    container_name: dotdash
+    image: moorse:latest
+    container_name: moorse
     restart: unless-stopped
 
     # Host networking gives real interface counters for the network tile and
@@ -29,16 +29,16 @@ services:
     environment:
       # Loopback only. The dashboard can stop and restart containers, so it
       # should never listen on an address the wider network can reach.
-      DOTDASH_HOST: 127.0.0.1
-      DOTDASH_PORT: ${DOTDASH_PORT:-7070}
-      DOTDASH_HOST_ROOT: /host
-      # Set this on a machine another dot.dash should read (see README, "More machines").
-      DOTDASH_AGENT_TOKEN: ${DOTDASH_AGENT_TOKEN:-}
+      MOORSE_HOST: 127.0.0.1
+      MOORSE_PORT: ${MOORSE_PORT:-7070}
+      MOORSE_HOST_ROOT: /host
+      # Set this on a machine another moorse should read (see README, "More machines").
+      MOORSE_AGENT_TOKEN: ${MOORSE_AGENT_TOKEN:-}
 
     volumes:
       # Container list, stats, logs and actions.
       - /var/run/docker.sock:/var/run/docker.sock
       # The host's filesystems, read-only, for disk usage, OS name and sensors.
       - /:/host:ro,rslave
-      # dotdash.yaml and an optional icons folder.
+      # moorse.yaml and an optional icons folder.
       - ./config:/config

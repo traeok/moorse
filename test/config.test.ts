@@ -20,7 +20,7 @@ const refusal = (source: string) => {
 describe("parseConfig", () => {
   test("an empty file gives one local machine and the defaults", () => {
     const config = parse("");
-    expect(config.title).toBe("dot.dash");
+    expect(config.title).toBe("moorse");
     expect(config.machines).toEqual([{ id: "local" }]);
     expect(config.sample).toEqual({ interval: 2000, history: 3_600_000 });
     expect(config.containers).toEqual({ hide: [], portLinks: true, overrides: {} });
@@ -31,13 +31,13 @@ describe("parseConfig", () => {
   });
 
   test("the example file is valid", async () => {
-    const example = await readFile(join(import.meta.dir, "../config/dotdash.example.yaml"), "utf8");
+    const example = await readFile(join(import.meta.dir, "../config/moorse.example.yaml"), "utf8");
     const config = parse(example);
     expect(config.machines).toHaveLength(1);
   });
 
   test("the commented examples in the example file are valid once uncommented", async () => {
-    const example = await readFile(join(import.meta.dir, "../config/dotdash.example.yaml"), "utf8");
+    const example = await readFile(join(import.meta.dir, "../config/moorse.example.yaml"), "utf8");
     const services = /^services: \[\]\n((?:#.*\n)+)/m.exec(example)?.[1] ?? "";
     const layout = /^# layout:\n((?:#.*\n)+)/m.exec(example)?.[1] ?? "";
     const uncomment = (block: string) => block.replace(/^# ?/gm, "");
@@ -53,7 +53,7 @@ describe("parseConfig", () => {
   });
 
   test("the commented alerts in the example file are valid once uncommented", async () => {
-    const example = await readFile(join(import.meta.dir, "../config/dotdash.example.yaml"), "utf8");
+    const example = await readFile(join(import.meta.dir, "../config/moorse.example.yaml"), "utf8");
     const alerts = /^# alerts:\n((?:#.*\n)+)/m.exec(example)?.[1] ?? "";
     const nas = /^ {2}# - id: nas\n((?: {2}#.*\n)+)/m.exec(example)?.[1] ?? "";
     const uncomment = (block: string) => block.replace(/^( *)# ?/gm, "$1");
@@ -62,7 +62,7 @@ describe("parseConfig", () => {
       { NAS_AGENT_TOKEN: "x", NTFY_TOKEN: "y" },
     );
     expect(config.alerts).toEqual({
-      ntfy: { url: "https://ntfy.tail1234.ts.net", topic: "dotdash", token: "y" },
+      ntfy: { url: "https://ntfy.tail1234.ts.net", topic: "moorse", token: "y" },
       link: "https://atlas.tail1234.ts.net",
       offlineAfter: 60_000,
     });
@@ -74,7 +74,7 @@ describe("parseConfig", () => {
   });
 
   test("the ntfy server and the alert link have to be http:// or https:// addresses", () => {
-    const withNtfy = (url: string) => `alerts:\n  ntfy:\n    url: "${url}"\n    topic: dotdash\n`;
+    const withNtfy = (url: string) => `alerts:\n  ntfy:\n    url: "${url}"\n    topic: moorse\n`;
     const withLink = (url: string) => `alerts:\n  link: "${url}"\n`;
     const message = (source: string) => {
       try {
@@ -331,10 +331,10 @@ describe("readEnv", () => {
 
   test("reads the overrides", () => {
     const env = readEnv({
-      DOTDASH_HOST_ROOT: "/host/",
-      DOTDASH_AGENT_TOKEN: "  abc  ",
-      DOTDASH_DEMO: "true",
-      DOTDASH_PORT: "8080",
+      MOORSE_HOST_ROOT: "/host/",
+      MOORSE_AGENT_TOKEN: "  abc  ",
+      MOORSE_DEMO: "true",
+      MOORSE_PORT: "8080",
     });
     expect(env.hostRoot).toBe("/host");
     expect(env.agentToken).toBe("abc");

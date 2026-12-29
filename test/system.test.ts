@@ -172,7 +172,7 @@ describe("NvidiaSmi", () => {
   });
 
   test("keeps the latest reading of each GPU from a running nvidia-smi, and forgets it once stale", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "dotdash-nvidia-smi-"));
+    const dir = mkdtempSync(join(tmpdir(), "moorse-nvidia-smi-"));
     const fake = join(dir, "nvidia-smi");
     const args = join(dir, "args");
     writeFileSync(
@@ -209,7 +209,7 @@ describe("NvidiaSmi", () => {
 // Connectors are named card<N>-<connector> (drivers/gpu/drm/drm_sysfs.c, "card%d-%s").
 describe("GPUs under /sys/class/drm", () => {
   function tree(files: Record<string, string>): string {
-    const root = mkdtempSync(join(tmpdir(), "dotdash-drm-"));
+    const root = mkdtempSync(join(tmpdir(), "moorse-drm-"));
     for (const [path, text] of Object.entries(files)) {
       const full = join(root, "sys/class/drm", path);
       mkdirSync(dirname(full), { recursive: true });

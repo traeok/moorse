@@ -146,7 +146,7 @@ describe("links in the dashboard", () => {
     expect(containerLink(container(null), machine, true)).toBeNull();
   });
 
-  // An agent running an older dot.dash passes its labels on unchecked.
+  // An agent running an older moorse passes its labels on unchecked.
   test("a container's address that would run script gives no link", () => {
     for (const url of UNSAFE) {
       expect([url, containerLink(container(url), machine, true)]).toEqual([url, null]);

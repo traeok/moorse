@@ -7,7 +7,7 @@ import { parseConfig } from "../src/server/config";
 import { applyCheck, initialService } from "../src/server/services";
 import type { ContainerInfo, ServiceState } from "../src/shared/types";
 
-const NTFY = "alerts:\n  ntfy:\n    url: https://ntfy.example\n    topic: dotdash\n";
+const NTFY = "alerts:\n  ntfy:\n    url: https://ntfy.example\n    topic: moorse\n";
 const MACHINES =
   "machines:\n  - id: atlas\n  - id: nas\n    url: https://nas.example\n  - id: pi\n    url: https://pi.example\n    alerts: false\n";
 const UP = { available: true, error: null };
@@ -44,7 +44,7 @@ function setup(yaml = `${NTFY}${MACHINES}`, statePath: string | null = null) {
 }
 
 /**
- * Moves the clock on by `ms` the way time passes for a running dot.dash, with a
+ * Moves the clock on by `ms` the way time passes for a running moorse, with a
  * tick at least every 5 seconds. Moving it further with no tick is a suspend.
  */
 function pass(clock: { t: number }, alerts: Alerts, ms: number): void {
@@ -402,7 +402,7 @@ describe("containers", () => {
   });
 
   test("a Docker alert open before a restart is not sent again, and still recovers", () => {
-    const dir = mkdtempSync(join(tmpdir(), "dotdash-alerts-"));
+    const dir = mkdtempSync(join(tmpdir(), "moorse-alerts-"));
     dirs.push(dir);
     const path = join(dir, "alerts-state.json");
     const down = { available: false, error: "Cannot connect to the Docker socket" };
@@ -609,7 +609,7 @@ describe("a container already stopped when alerts start", () => {
   });
 
   test("an alert open before a restart is not sent again and still recovers; others stay quiet", () => {
-    const dir = mkdtempSync(join(tmpdir(), "dotdash-alerts-"));
+    const dir = mkdtempSync(join(tmpdir(), "moorse-alerts-"));
     dirs.push(dir);
     const path = join(dir, "alerts-state.json");
     const first = setup(undefined, path);
@@ -619,7 +619,7 @@ describe("a container already stopped when alerts start", () => {
       "down: app on nas stopped with an error. Exited with code 1",
     ]);
 
-    // Restarted: "old" stopped while dot.dash was not running, and nothing was open for it.
+    // Restarted: "old" stopped while moorse was not running, and nothing was open for it.
     const second = setup(undefined, path);
     const listing = [container("app", ERROR), container("old", ERROR)];
     second.alerts.containers("nas", UP, listing);
@@ -764,7 +764,7 @@ describe("services", () => {
 
 describe("open alerts", () => {
   test("survive a restart, so nothing is sent twice, and still recover", () => {
-    const dir = mkdtempSync(join(tmpdir(), "dotdash-alerts-"));
+    const dir = mkdtempSync(join(tmpdir(), "moorse-alerts-"));
     dirs.push(dir);
     const path = join(dir, "alerts-state.json");
     const first = setup(undefined, path);
@@ -867,7 +867,7 @@ describe("after a suspend, or the clock set forward", () => {
   });
 
   test("an alert open before the gap recovers once when its machine answers", () => {
-    const dir = mkdtempSync(join(tmpdir(), "dotdash-alerts-"));
+    const dir = mkdtempSync(join(tmpdir(), "moorse-alerts-"));
     dirs.push(dir);
     const path = join(dir, "alerts-state.json");
     const { alerts, inbox, clock, after } = setup(undefined, path);
@@ -882,7 +882,7 @@ describe("after a suspend, or the clock set forward", () => {
   });
 
   test("an alert open before the gap stays open, and is not sent again while it lasts", () => {
-    const dir = mkdtempSync(join(tmpdir(), "dotdash-alerts-"));
+    const dir = mkdtempSync(join(tmpdir(), "moorse-alerts-"));
     dirs.push(dir);
     const path = join(dir, "alerts-state.json");
     const { alerts, inbox, clock, after } = setup(undefined, path);
@@ -986,7 +986,7 @@ describe("after the clock is set back", () => {
 
 describe("Ntfy", () => {
   const settings = parseConfig(
-    `alerts:\n  ntfy:\n    url: https://ntfy.example/\n    topic: dotdash\n    token: tk_secret\n  link: https://atlas.example\n`,
+    `alerts:\n  ntfy:\n    url: https://ntfy.example/\n    topic: moorse\n    token: tk_secret\n  link: https://atlas.example\n`,
     "/c",
     {},
   ).alerts;
@@ -1014,7 +1014,7 @@ describe("Ntfy", () => {
     expect(calls[0]?.url).toBe("https://ntfy.example/");
     expect(new Headers(calls[0]?.init.headers).get("authorization")).toBe("Bearer tk_secret");
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
-      topic: "dotdash",
+      topic: "moorse",
       title: "nas is unreachable",
       message: "No answer",
       priority: 4,
@@ -1055,7 +1055,7 @@ describe("Ntfy", () => {
     });
     const origin = `http://127.0.0.1:${standIn.port}`;
     const at = (url: string) =>
-      parseConfig(`alerts:\n  ntfy:\n    url: ${url}\n    topic: dotdash\n`, "/c", {}).alerts;
+      parseConfig(`alerts:\n  ntfy:\n    url: ${url}\n    topic: moorse\n`, "/c", {}).alerts;
     const warnings: string[] = [];
     const warn = spyOn(console, "warn").mockImplementation((line) => void warnings.push(line));
     const ntfy = new Ntfy();
@@ -1226,7 +1226,7 @@ describe("Ntfy", () => {
       await ntfy.flush();
       expect(bodies).toEqual([
         {
-          topic: "dotdash",
+          topic: "moorse",
           title: "Router is down",
           message: "Failed 2 checks in a row: Timed out",
           priority: 4,
@@ -1243,7 +1243,7 @@ describe("Ntfy", () => {
 
     test("60 seconds late it says 1 minute, and nothing else about it changes", async () => {
       expect(await deliveredAfter(60_000)).toEqual({
-        topic: "dotdash",
+        topic: "moorse",
         title: "Router is down",
         message: "Failed 2 checks in a row: Timed out\nHappened 1 minute before this arrived.",
         priority: 4,
@@ -1292,7 +1292,7 @@ describe("Ntfy", () => {
 
     test("a recovery says it the same way, and keeps its own priority and tag", async () => {
       expect(await deliveredAfter(12 * MINUTE, back)).toEqual({
-        topic: "dotdash",
+        topic: "moorse",
         title: "Router is back up",
         message:
           "Answering again in 12 ms. Down for 15 seconds.\nHappened 12 minutes before this arrived.",
@@ -1344,7 +1344,7 @@ describe("Ntfy", () => {
     });
 
     /**
-     * dot.dash over a state file, as index.ts puts it together, watching whether
+     * moorse over a state file, as index.ts puts it together, watching whether
      * nas answers. `statuses` are ntfy's answers in turn.
      */
     function watching(path: string, clock: { t: number }, statuses: number[]) {
@@ -1354,7 +1354,7 @@ describe("Ntfy", () => {
       return { ...run, alerts };
     }
     function stateFile(): string {
-      const dir = mkdtempSync(join(tmpdir(), "dotdash-alerts-"));
+      const dir = mkdtempSync(join(tmpdir(), "moorse-alerts-"));
       dirs.push(dir);
       return join(dir, "alerts-state.json");
     }
@@ -1535,7 +1535,7 @@ describe("undelivered notices", () => {
   const HOUR = 3_600_000;
 
   function statePath(): string {
-    const dir = mkdtempSync(join(tmpdir(), "dotdash-alerts-"));
+    const dir = mkdtempSync(join(tmpdir(), "moorse-alerts-"));
     dirs.push(dir);
     return join(dir, "alerts-state.json");
   }
@@ -1544,7 +1544,7 @@ describe("undelivered notices", () => {
     saved(path).outbox.map((queued: { notice: Notice }) => queued.notice.title);
 
   /**
-   * One run of dot.dash over a state file: the alerts and the ntfy sender, as
+   * One run of moorse over a state file: the alerts and the ntfy sender, as
    * index.ts puts them together. `answer` is the status ntfy gives, 0 for none.
    */
   function run(path: string, clock: { t: number }, answer: () => number, yaml = NTFY + WATCHED) {
@@ -1576,7 +1576,7 @@ describe("undelivered notices", () => {
   /** Long enough for a publish that was started to be answered and the file written. */
   const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-  test("one still waiting when dot.dash stops goes out after the restart, once", async () => {
+  test("one still waiting when moorse stops goes out after the restart, once", async () => {
     const path = statePath();
     const clock = { t: 1_000_000 };
     const first = run(path, clock, () => 0);

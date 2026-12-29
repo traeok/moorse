@@ -34,7 +34,7 @@ export async function checkHttp(service: ServiceConfig): Promise<CheckResult> {
       method: service.method,
       redirect: "follow",
       signal: AbortSignal.timeout(service.timeout),
-      headers: { "user-agent": "dot.dash", accept: "*/*" },
+      headers: { "user-agent": "moorse", accept: "*/*" },
       ...(service.insecure ? { tls: { rejectUnauthorized: false } } : {}),
     });
     const ms = Math.round(performance.now() - started);

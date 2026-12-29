@@ -56,7 +56,7 @@ export function machineStatus(m: MachineState): Status {
 /**
  * Where a container's link goes: its configured address, else its first published TCP port.
  * An address that would run script counts as none. The server drops those, but an agent
- * running an older dot.dash passes its labels on unchecked.
+ * running an older moorse passes its labels on unchecked.
  */
 export function containerLink(
   c: ContainerInfo,

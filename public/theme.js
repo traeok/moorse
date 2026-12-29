@@ -3,7 +3,7 @@
 (() => {
   let theme = null;
   try {
-    theme = localStorage.getItem("dotdash:theme");
+    theme = localStorage.getItem("moorse:theme");
   } catch {}
   if (theme !== "light" && theme !== "dark") {
     theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";

@@ -154,7 +154,7 @@ const MAC_SOCKETS = [
 
 /**
  * The socket to use when DOCKER_HOST is unset. On a Mac the engine may start
- * after dot.dash does, so this is asked again for every request.
+ * after moorse does, so this is asked again for every request.
  */
 export function findDockerSocket(
   platform: NodeJS.Platform = process.platform,

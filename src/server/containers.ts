@@ -150,7 +150,7 @@ interface Tracked {
   inspectKey: string;
   counters?: UsageCounters;
   usage: Omit<Usage, "counters"> | null;
-  /** Its `dotdash.url` label was refused, and the log has said so. */
+  /** Its `moorse.url` label was refused, and the log has said so. */
   warnedLink?: boolean;
 }
 
@@ -175,7 +175,7 @@ export class ContainerCollector {
 
     const visible = entries.filter((entry) => {
       const name = (entry.Names[0] ?? entry.Id).replace(/^\//, "");
-      if (entry.Labels?.["dotdash.hide"] === "true") return false;
+      if (entry.Labels?.["moorse.hide"] === "true") return false;
       if (this.settings.overrides[name]?.hide) return false;
       return !this.hidden.some((pattern) => pattern.test(name));
     });
@@ -238,23 +238,23 @@ export class ContainerCollector {
     return {
       id: entry.Id,
       name,
-      label: override?.name ?? labels["dotdash.name"] ?? name,
+      label: override?.name ?? labels["moorse.name"] ?? name,
       image: entry.Image.startsWith("sha256:") ? entry.Image.slice(7, 19) : entry.Image,
       state,
       health: parseHealth(entry.Status),
       exitCode: exit ? Number(exit[1]) : state === "exited" ? (inspected?.ExitCode ?? null) : null,
       oomKilled: state === "exited" && inspected?.OOMKilled === true,
       muted:
-        override?.alerts !== undefined ? !override.alerts : labels["dotdash.alerts"] === "false",
+        override?.alerts !== undefined ? !override.alerts : labels["moorse.alerts"] === "false",
       startedAt: parseTime(inspected?.StartedAt),
       finishedAt: parseTime(inspected?.FinishedAt),
       createdAt: entry.Created * 1000,
       restarts: item?.inspect?.RestartCount ?? 0,
       project: labels["com.docker.compose.project"] ?? null,
-      group: override?.group ?? labels["dotdash.group"] ?? null,
+      group: override?.group ?? labels["moorse.group"] ?? null,
       ports: parsePorts(entry.Ports),
-      url: override?.url ?? this.labelLink(name, labels["dotdash.url"], item) ?? null,
-      icon: override?.icon ?? labels["dotdash.icon"] ?? null,
+      url: override?.url ?? this.labelLink(name, labels["moorse.url"], item) ?? null,
+      icon: override?.icon ?? labels["moorse.icon"] ?? null,
       self: entry.Id === this.selfId,
       cpu: item?.usage?.cpu ?? null,
       mem: item?.usage?.mem ?? null,
@@ -269,7 +269,7 @@ export class ContainerCollector {
   }
 
   /**
-   * The `dotdash.url` label, unless it would run script or go nowhere. Whoever starts a container
+   * The `moorse.url` label, unless it would run script or go nowhere. Whoever starts a container
    * writes its labels, so this one is not trusted the way the config file is.
    */
   private labelLink(
@@ -283,8 +283,8 @@ export class ContainerCollector {
       log(
         "warn",
         isUnsafeLink(url)
-          ? `Ignoring the dotdash.url label on ${name}: a link cannot be a javascript:, data: or vbscript: address`
-          : `Ignoring the dotdash.url label on ${name}: write the whole address, as in http://localhost:8080`,
+          ? `Ignoring the moorse.url label on ${name}: a link cannot be a javascript:, data: or vbscript: address`
+          : `Ignoring the moorse.url label on ${name}: write the whole address, as in http://localhost:8080`,
       );
     }
     return undefined;

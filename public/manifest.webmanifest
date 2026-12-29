@@ -1,6 +1,6 @@
 {
-  "name": "dot.dash",
-  "short_name": "dot.dash",
+  "name": "moorse",
+  "short_name": "moorse",
   "description": "Containers, services and machine vitals on one screen.",
   "start_url": "/",
   "display": "standalone",

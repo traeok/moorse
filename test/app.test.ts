@@ -11,7 +11,7 @@ afterAll(() => {
 
 /** A dashboard over the made-up demo machines, so no Docker or network is needed. */
 function dashboard(yaml = "", vars: Record<string, string> = {}) {
-  const env = readEnv({ DOTDASH_DEMO: "1", DOTDASH_STATIC: "/nonexistent", ...vars });
+  const env = readEnv({ MOORSE_DEMO: "1", MOORSE_STATIC: "/nonexistent", ...vars });
   const hub = new Hub(parseConfig(yaml, "/nonexistent", {}), env);
   hub.start();
   hubs.push(hub);
@@ -21,7 +21,7 @@ function dashboard(yaml = "", vars: Record<string, string> = {}) {
   return { hub, call };
 }
 
-const act = { method: "POST", headers: { "x-dotdash": "1" } };
+const act = { method: "POST", headers: { "x-moorse": "1" } };
 
 describe("reading", () => {
   const { call } = dashboard();
@@ -98,7 +98,7 @@ describe("actions", () => {
     const { call } = dashboard();
     const response = await call(`${await target(call)}/restart`, {
       method: "POST",
-      headers: { "x-dotdash": "1", "sec-fetch-site": "cross-site" },
+      headers: { "x-moorse": "1", "sec-fetch-site": "cross-site" },
     });
     expect(response.status).toBe(403);
   });
@@ -107,7 +107,7 @@ describe("actions", () => {
     const { call } = dashboard();
     const response = await call(`${await target(call)}/restart`, {
       method: "POST",
-      headers: { "x-dotdash": "1", "sec-fetch-site": "same-origin" },
+      headers: { "x-moorse": "1", "sec-fetch-site": "same-origin" },
     });
     expect(response.status).toBe(200);
   });
@@ -154,7 +154,7 @@ describe("who may act", () => {
   });
 
   test("unless the operator says a trusted proxy sits in front", async () => {
-    const { call } = dashboard(yaml, { DOTDASH_TRUST_PROXY: "1" });
+    const { call } = dashboard(yaml, { MOORSE_TRUST_PROXY: "1" });
     expect(await canAct(await call("/api/state", as("trae@example.com"), "172.18.0.2"))).toBe(true);
   });
 });
@@ -168,7 +168,7 @@ describe("agent endpoints", () => {
   });
 
   test("need the right token", async () => {
-    const { call } = dashboard("", { DOTDASH_AGENT_TOKEN: "correct-horse" });
+    const { call } = dashboard("", { MOORSE_AGENT_TOKEN: "correct-horse" });
     expect((await call("/api/agent/state")).status).toBe(401);
     expect((await call("/api/agent/state", bearer("wrong"))).status).toBe(401);
     expect((await call("/api/agent/state", bearer("correct-horse-battery"))).status).toBe(401);
@@ -180,7 +180,7 @@ describe("agent endpoints", () => {
   });
 
   test("respect actions being turned off on that machine", async () => {
-    const { call } = dashboard("actions:\n  enabled: false\n", { DOTDASH_AGENT_TOKEN: "t0ken" });
+    const { call } = dashboard("actions:\n  enabled: false\n", { MOORSE_AGENT_TOKEN: "t0ken" });
     const response = await call("/api/agent/containers/abc/restart", {
       method: "POST",
       ...bearer("t0ken"),
@@ -214,7 +214,7 @@ describe("the alert configuration", () => {
       ntfy: { url: `https://${secret.host}:8443/base`, topic: secret.topic, token: secret.token },
       link: secret.link,
     });
-    const { call } = dashboard(yaml, { DOTDASH_AGENT_TOKEN: secret.agent });
+    const { call } = dashboard(yaml, { MOORSE_AGENT_TOKEN: secret.agent });
 
     const state = await (await call("/api/state")).text();
 

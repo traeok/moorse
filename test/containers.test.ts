@@ -98,13 +98,13 @@ describe("ContainerCollector", () => {
     const entries = [
       entry("jellyfin", {
         Labels: {
-          "dotdash.name": "Jellyfin",
-          "dotdash.url": "https://jellyfin.example",
-          "dotdash.group": "Media",
+          "moorse.name": "Jellyfin",
+          "moorse.url": "https://jellyfin.example",
+          "moorse.group": "Media",
           "com.docker.compose.project": "media",
         },
       }),
-      entry("grafana", { Labels: { "dotdash.name": "From label" } }),
+      entry("grafana", { Labels: { "moorse.name": "From label" } }),
     ];
     const { collector: c } = collector(
       entries,
@@ -127,7 +127,7 @@ describe("ContainerCollector", () => {
     const entries = [
       entry("app"),
       entry("app-init"),
-      entry("secret", { Labels: { "dotdash.hide": "true" } }),
+      entry("secret", { Labels: { "moorse.hide": "true" } }),
       entry("watchtower"),
     ];
     const { collector: c } = collector(
@@ -156,9 +156,9 @@ describe("ContainerCollector", () => {
 
   test("a container is muted by label or override, and the override wins", async () => {
     const entries = [
-      entry("labelled", { Labels: { "dotdash.alerts": "false" } }),
+      entry("labelled", { Labels: { "moorse.alerts": "false" } }),
       entry("overridden"),
-      entry("unmuted", { Labels: { "dotdash.alerts": "false" } }),
+      entry("unmuted", { Labels: { "moorse.alerts": "false" } }),
       entry("plain"),
     ];
     const { collector: c } = collector(
@@ -169,7 +169,7 @@ describe("ContainerCollector", () => {
     expect(muted).toEqual({ labelled: true, overridden: true, unmuted: false, plain: false });
   });
 
-  test("a dotdash.url label that would run script is dropped, with one warning per container", async () => {
+  test("a moorse.url label that would run script is dropped, with one warning per container", async () => {
     const unsafe = [
       "javascript:alert(1)",
       "JavaScript:alert(1)",
@@ -182,10 +182,10 @@ describe("ContainerCollector", () => {
     const published = [{ IP: "0.0.0.0", PrivatePort: 80, PublicPort: 8080, Type: "tcp" }];
     const entries = [
       ...unsafe.map((url, i) =>
-        entry(`unsafe-${i}`, { Labels: { "dotdash.url": url }, Ports: published }),
+        entry(`unsafe-${i}`, { Labels: { "moorse.url": url }, Ports: published }),
       ),
-      ...kept.map((url, i) => entry(`kept-${i}`, { Labels: { "dotdash.url": url } })),
-      entry("overridden", { Labels: { "dotdash.url": "javascript:alert(1)" } }),
+      ...kept.map((url, i) => entry(`kept-${i}`, { Labels: { "moorse.url": url } })),
+      entry("overridden", { Labels: { "moorse.url": "javascript:alert(1)" } }),
     ];
     const { collector: c } = collector(
       entries,
@@ -212,13 +212,13 @@ describe("ContainerCollector", () => {
       for (const i of unsafe.keys()) {
         expect(warnings.filter((line) => line.includes(`unsafe-${i}`))).toHaveLength(1);
       }
-      expect(warnings.every((line) => line.includes("dotdash.url"))).toBe(true);
+      expect(warnings.every((line) => line.includes("moorse.url"))).toBe(true);
     } finally {
       warn.mockRestore();
     }
   });
 
-  test("a dotdash.url label written without its http:// is dropped, with one warning per container", async () => {
+  test("a moorse.url label written without its http:// is dropped, with one warning per container", async () => {
     const incomplete = [
       "localhost:8080",
       "nas.lan:8080/path",
@@ -238,12 +238,12 @@ describe("ContainerCollector", () => {
     const published = [{ IP: "0.0.0.0", PrivatePort: 80, PublicPort: 8080, Type: "tcp" }];
     const entries = [
       ...incomplete.map((url, i) =>
-        entry(`incomplete-${i}`, { Labels: { "dotdash.url": url }, Ports: published }),
+        entry(`incomplete-${i}`, { Labels: { "moorse.url": url }, Ports: published }),
       ),
-      ...kept.map((url, i) => entry(`kept-${i}`, { Labels: { "dotdash.url": url } })),
-      entry("overridden", { Labels: { "dotdash.url": "localhost:8080" } }),
+      ...kept.map((url, i) => entry(`kept-${i}`, { Labels: { "moorse.url": url } })),
+      entry("overridden", { Labels: { "moorse.url": "localhost:8080" } }),
       // Reads like a host and a port as well.
-      entry("unsafe", { Labels: { "dotdash.url": "javascript:1" } }),
+      entry("unsafe", { Labels: { "moorse.url": "javascript:1" } }),
     ];
     const { collector: c } = collector(
       entries,
@@ -280,7 +280,7 @@ describe("ContainerCollector", () => {
         expect(said[0]).toContain(fix);
       }
       expect(warnings.some((line) => line.includes("overridden"))).toBe(false);
-      expect(warnings.every((line) => line.includes("dotdash.url"))).toBe(true);
+      expect(warnings.every((line) => line.includes("moorse.url"))).toBe(true);
 
       // A link that would run script keeps its own warning, without the advice.
       const unsafe = warnings.filter((line) => line.includes("on unsafe:"));

@@ -517,7 +517,7 @@ export class Alerts implements AlertSink {
       if (!this.saveFailed) {
         log(
           "warn",
-          `Could not save open alerts to ${this.statePath}: ${errorMessage(error)}. They will be sent again after a restart; make the directory writable or set DOTDASH_STATE`,
+          `Could not save open alerts to ${this.statePath}: ${errorMessage(error)}. They will be sent again after a restart; make the directory writable or set MOORSE_STATE`,
         );
       }
       this.saveFailed = true;

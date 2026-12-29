@@ -3,7 +3,7 @@ import { type MachineConfig, parseConfig, readEnv } from "../src/server/config";
 import { LocalSource, type SourceEvent } from "../src/server/sources";
 import { every } from "../src/server/util";
 
-// The wall clock can be set back while dot.dash runs (NTP, a person, a VM
+// The wall clock can be set back while moorse runs (NTP, a person, a VM
 // restored from a snapshot). Timers keep their pace, so what times itself with
 // Date.now() must not wait for the clock to catch up.
 

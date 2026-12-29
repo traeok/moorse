@@ -13,8 +13,8 @@ import type {
   SystemSample,
 } from "../src/shared/types";
 
-// What a hub does with the answer of another dot.dash. The other machine may run an older
-// or a newer dot.dash, a modified one, or sit behind a proxy that answers in its place, so
+// What a hub does with the answer of another moorse. The other machine may run an older
+// or a newer moorse, a modified one, or sit behind a proxy that answers in its place, so
 // nothing it sends is stored or passed on to a browser before it has been checked.
 
 const CONTAINER: ContainerInfo = {
@@ -129,7 +129,7 @@ let script: Script = () => new Response("no test is running", { status: 500 });
 let arrived = 0;
 let onArrival: () => void = () => {};
 
-/** Stands in for the dot.dash on the other machine. */
+/** Stands in for the moorse on the other machine. */
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -141,7 +141,7 @@ const server = Bun.serve({
 });
 afterAll(() => server.stop(true));
 
-const env = readEnv({ DOTDASH_STATIC: "/nonexistent" });
+const env = readEnv({ MOORSE_STATIC: "/nonexistent" });
 const parsed = parseConfig(
   `machines:\n  - id: nas\n    url: http://127.0.0.1:${server.port}\n`,
   "/nonexistent",
@@ -208,7 +208,7 @@ async function watch(polls: number, given: Script, using = config): Promise<Watc
   return { machine: state.machines[0] as MachineState, statuses, events: seen, warnings };
 }
 
-const unreadable = (problem: string) => `nas sent an answer dot.dash could not read (${problem})`;
+const unreadable = (problem: string) => `nas sent an answer moorse could not read (${problem})`;
 
 const text =
   (body: string, type = "application/json") =>
@@ -238,12 +238,12 @@ describe("an answer the hub cannot read", () => {
       "sample.cpu: expected number",
     ],
     [
-      "has a container in a state this dot.dash does not know",
+      "has a container in a state this moorse does not know",
       (n) => answer(n, { containers: [{ ...CONTAINER, state: "hibernating" }] }),
       "containers[0].state: expected one of running, exited, paused, restarting, created, dead, removing",
     ],
     [
-      "has a port of a protocol this dot.dash does not know",
+      "has a port of a protocol this moorse does not know",
       (n) =>
         answer(n, {
           containers: [{ ...CONTAINER, ports: [{ host: 9899, container: 9899, proto: "sctp" }] }],
@@ -365,8 +365,8 @@ describe("an answer the hub cannot read", () => {
   });
 });
 
-describe("an answer from another version of dot.dash", () => {
-  test("keys this dot.dash does not know are left out, not refused", async () => {
+describe("an answer from another version of moorse", () => {
+  test("keys this moorse does not know are left out, not refused", async () => {
     const { machine, statuses, events, warnings } = await watch(2, (n) =>
       answer(n, {
         uptime: 12,
@@ -406,7 +406,7 @@ describe("an answer from another version of dot.dash", () => {
   });
 
   // The first commit's containers had no `oomKilled` and no `muted`: both came with alerts.
-  test("a state as the first dot.dash sent it is read, with what it lacks filled in", async () => {
+  test("a state as the first moorse sent it is read, with what it lacks filled in", async () => {
     const { oomKilled: _, muted: __, ...first } = CONTAINER;
     const { oomKilled: ___, muted: ____, ...firstStopped } = STOPPED;
     const { machine, statuses, warnings } = await watch(2, (n) =>
@@ -500,7 +500,7 @@ describe("an answer from another version of dot.dash", () => {
     });
   });
 
-  test("a health this dot.dash does not know counts as none", async () => {
+  test("a health this moorse does not know counts as none", async () => {
     const { machine, statuses } = await watch(1, (n) =>
       answer(n, { containers: [{ ...CONTAINER, health: "degraded" }] }),
     );

@@ -234,7 +234,7 @@ export class Hub {
     };
   }
 
-  /** This machine alone, for another dot.dash to read. Null when there is no local machine. */
+  /** This machine alone, for another moorse to read. Null when there is no local machine. */
   agentState(): AgentState | null {
     const machine = this.localId ? this.machines.get(this.localId) : undefined;
     if (!machine) return null;

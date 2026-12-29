@@ -11,12 +11,14 @@ import { Segmented } from "./Segmented";
 const RANGES = [300_000, 900_000, 3_600_000];
 const ICON = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
 
-/** The mark: a dot and a dash, which is also the letter A in Morse. */
+/** The moorse mark: two watchful eyes. */
 function Mark() {
   return (
-    <svg width="30" height="8" viewBox="0 0 30 8" aria-hidden="true" className="flex-none">
-      <circle cx="4" cy="4" r="4" fill="currentColor" />
-      <rect x="12" y="0" width="18" height="8" rx="4" fill="currentColor" />
+    <svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true" className="flex-none">
+      <circle cx="7" cy="7" r="5.4" fill="none" stroke="currentColor" strokeWidth="2.2" />
+      <circle cx="9" cy="7" r="1.4" fill="#30d1bc" />
+      <circle cx="21" cy="7" r="5.4" fill="none" stroke="currentColor" strokeWidth="2.2" />
+      <circle cx="23" cy="7" r="1.4" fill="#30d1bc" />
     </svg>
   );
 }

@@ -37,7 +37,7 @@ const listeners = new Set<() => void>();
 
 function saved(key: string): string | null {
   try {
-    return localStorage.getItem(`dotdash:${key}`);
+    return localStorage.getItem(`moorse:${key}`);
   } catch {
     return null;
   }
@@ -45,7 +45,7 @@ function saved(key: string): string | null {
 
 function save(key: string, value: string): void {
   try {
-    localStorage.setItem(`dotdash:${key}`, value);
+    localStorage.setItem(`moorse:${key}`, value);
   } catch {
     // Private browsing; the choice just will not survive a reload.
   }
@@ -228,7 +228,7 @@ export async function act(
   try {
     const response = await fetch(
       `/api/machines/${encodeURIComponent(machineId)}/containers/${encodeURIComponent(container.id)}/${action}`,
-      { method: "POST", headers: { "x-dotdash": "1" } },
+      { method: "POST", headers: { "x-moorse": "1" } },
     );
     if (!response.ok) {
       const body = (await response.json().catch(() => null)) as { error?: string } | null;

@@ -8,7 +8,7 @@ dist
 .env.*
 !.env.example
 config/*
-!config/dotdash.example.yaml
+!config/moorse.example.yaml
 !config/icons
 config/icons/*
 !config/icons/.gitkeep

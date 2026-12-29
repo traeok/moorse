@@ -89,7 +89,7 @@ describe("LogDemuxer", () => {
 });
 
 describe("DockerClient against a stand-in Engine API", () => {
-  const dir = mkdtempSync(join(tmpdir(), "dotdash-"));
+  const dir = mkdtempSync(join(tmpdir(), "moorse-"));
   const socket = join(dir, "docker.sock");
   const seen: string[] = [];
 

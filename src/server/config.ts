@@ -17,7 +17,7 @@ export interface Env {
   hostRoot: string;
   /** Null when DOCKER_HOST is unset, which means looking for the socket where engines put it. */
   dockerHost: string | null;
-  /** Enables the `/api/agent` endpoints another dot.dash can read this machine through. */
+  /** Enables the `/api/agent` endpoints another moorse can read this machine through. */
   agentToken: string | null;
   demo: boolean;
   staticDir: string;
@@ -27,19 +27,19 @@ export interface Env {
 
 export function readEnv(env: Record<string, string | undefined> = process.env): Env {
   const truthy = (v: string | undefined) => v !== undefined && /^(1|true|yes|on)$/i.test(v);
-  const configPath = resolve(env.DOTDASH_CONFIG ?? "config/dotdash.yaml");
+  const configPath = resolve(env.MOORSE_CONFIG ?? "config/moorse.yaml");
   return {
-    host: env.DOTDASH_HOST ?? "127.0.0.1",
-    port: Number(env.DOTDASH_PORT ?? 7070),
+    host: env.MOORSE_HOST ?? "127.0.0.1",
+    port: Number(env.MOORSE_PORT ?? 7070),
     configPath,
     // Next to the config file unless told otherwise, which a read-only config directory needs.
-    statePath: resolve(env.DOTDASH_STATE?.trim() || join(dirname(configPath), "alerts-state.json")),
-    hostRoot: (env.DOTDASH_HOST_ROOT ?? "").replace(/\/+$/, ""),
+    statePath: resolve(env.MOORSE_STATE?.trim() || join(dirname(configPath), "alerts-state.json")),
+    hostRoot: (env.MOORSE_HOST_ROOT ?? "").replace(/\/+$/, ""),
     dockerHost: env.DOCKER_HOST?.trim() || null,
-    agentToken: env.DOTDASH_AGENT_TOKEN?.trim() || null,
-    demo: truthy(env.DOTDASH_DEMO),
-    staticDir: resolve(env.DOTDASH_STATIC ?? defaultStaticDir()),
-    trustProxy: truthy(env.DOTDASH_TRUST_PROXY),
+    agentToken: env.MOORSE_AGENT_TOKEN?.trim() || null,
+    demo: truthy(env.MOORSE_DEMO),
+    staticDir: resolve(env.MOORSE_STATIC ?? defaultStaticDir()),
+    trustProxy: truthy(env.MOORSE_TRUST_PROXY),
   };
 }
 
@@ -99,7 +99,7 @@ const MachineSchema = z.strictObject({
   name: optionalText,
   /** Hostname used to link published ports. */
   host: optionalText,
-  /** Address of another dot.dash to read this machine from. Leave out for the local machine. */
+  /** Address of another moorse to read this machine from. Leave out for the local machine. */
   url: webUrl.optional(),
   token: optionalText,
   /** Show only these mount points in the storage tile. */
@@ -182,7 +182,7 @@ const TileSchema = z.strictObject({
 });
 
 const ConfigSchema = z.strictObject({
-  title: z.string().trim().min(1).default("dot.dash"),
+  title: z.string().trim().min(1).default("moorse"),
   sample: z
     .strictObject({
       interval: duration("2s", 1_000, 60_000),

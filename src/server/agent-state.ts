@@ -4,8 +4,8 @@ import type { ContainerInfo, Health } from "../shared/types";
 import type { AgentState } from "./sources";
 
 /**
- * The answer of another dot.dash to `/api/agent/state`, checked before any of it is kept
- * or sent on to a browser. The other machine may run an older or a newer dot.dash, so:
+ * The answer of another moorse to `/api/agent/state`, checked before any of it is kept
+ * or sent on to a browser. The other machine may run an older or a newer moorse, so:
  *
  * - a key this version does not know is left out, not refused;
  * - a key added since the first version may be missing, and gets the value the code assumed
@@ -33,7 +33,7 @@ const container = z.object({
   state: z.enum(["running", "exited", "paused", "restarting", "created", "dead", "removing"]),
   health: maybeText.transform((value) => (isHealth(value) ? value : null)),
   exitCode: maybeNumber,
-  // These two came with alerts. A dot.dash from before then cannot tell, which reads as "no".
+  // These two came with alerts. A moorse from before then cannot tell, which reads as "no".
   oomKilled: z.boolean().default(false),
   muted: z.boolean().default(false),
   startedAt: maybeNumber,
@@ -53,7 +53,7 @@ const container = z.object({
   netTx: maybeNumber,
   cpuHistory: z.array(number),
   memHistory: z.array(number),
-  // Network history came later. A dot.dash from before then sends none, which reads as none yet.
+  // Network history came later. A moorse from before then sends none, which reads as none yet.
   netRxHistory: z.array(number).default(() => []),
   netTxHistory: z.array(number).default(() => []),
 });
@@ -87,7 +87,7 @@ const agentState = z.object({
       diskRead: number,
       diskWrite: number,
       temp: maybeNumber,
-      // GPUs came later. A dot.dash from before then sends none, which reads as no GPU.
+      // GPUs came later. A moorse from before then sends none, which reads as no GPU.
       gpus: z
         .array(
           z.object({

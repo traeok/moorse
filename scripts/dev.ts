@@ -2,8 +2,8 @@
  * Development: the API server restarting on change, with Vite in front of it
  * for the client. Open the Vite address; it proxies /api and /icons through.
  */
-const port = process.env.DOTDASH_PORT ?? "7070";
-const env = { ...process.env, DOTDASH_PORT: port };
+const port = process.env.MOORSE_PORT ?? "7070";
+const env = { ...process.env, MOORSE_PORT: port };
 
 const children = [
   Bun.spawn(["bun", "--watch", "src/server/index.ts"], {

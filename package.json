@@ -1,5 +1,5 @@
 {
-  "name": "dot.dash",
+  "name": "moorse",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
@@ -7,11 +7,11 @@
   "description": "A single-screen dashboard for self-hosted containers, services and machine vitals.",
   "scripts": {
     "dev": "bun run scripts/dev.ts",
-    "dev:demo": "DOTDASH_DEMO=1 bun run scripts/dev.ts",
+    "dev:demo": "MOORSE_DEMO=1 bun run scripts/dev.ts",
     "build": "vite build && bun build src/server/index.ts --target=bun --outfile=dist/server.js",
-    "build:mac": "vite build && bun build --compile src/server/index.ts --asset dist/client --outfile dist/dotdash",
+    "build:mac": "vite build && bun build --compile src/server/index.ts --asset dist/client --outfile dist/moorse",
     "start": "NODE_ENV=production bun dist/server.js",
-    "start:demo": "DOTDASH_DEMO=1 NODE_ENV=production bun dist/server.js",
+    "start:demo": "MOORSE_DEMO=1 NODE_ENV=production bun dist/server.js",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",

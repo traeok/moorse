@@ -14,7 +14,7 @@ export interface VitalsReader {
 
 /**
  * On Linux, vitals come straight from /proc and /sys. Inside a container the
- * host's root is expected at `root` (see DOTDASH_HOST_ROOT); on bare metal
+ * host's root is expected at `root` (see MOORSE_HOST_ROOT); on bare metal
  * `root` is empty and the paths are the usual ones.
  */
 

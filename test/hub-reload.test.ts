@@ -48,7 +48,7 @@ let arrival = gate<Held>();
 /** What the stand-in does with a request it is not asked to hold. */
 let reply: ((path: string) => Response) | null = null;
 
-/** Stands in for a dot.dash agent and for a checked service. */
+/** Stands in for a moorse agent and for a checked service. */
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -80,7 +80,7 @@ function recorder() {
   return { calls, sink };
 }
 
-const env = readEnv({ DOTDASH_STATIC: "/nonexistent" });
+const env = readEnv({ MOORSE_STATIC: "/nonexistent" });
 const remoteOnly = (extra = ""): Config =>
   parseConfig(`machines:\n  - id: atlas\n    url: ${origin}\n${extra}`, "/nonexistent", {});
 

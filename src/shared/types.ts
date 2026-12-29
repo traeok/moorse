@@ -27,7 +27,7 @@ export interface ContainerInfo {
   id: string;
   /** The Docker name, without the leading slash. */
   name: string;
-  /** What the dashboard calls it: a `dotdash.name` label, a config override, or the name. */
+  /** What the dashboard calls it: a `moorse.name` label, a config override, or the name. */
   label: string;
   image: string;
   state: ContainerState;
@@ -35,7 +35,7 @@ export interface ContainerInfo {
   exitCode: number | null;
   /** The kernel killed it for running out of memory. */
   oomKilled: boolean;
-  /** Left out of alerts, by a `dotdash.alerts: "false"` label or a config override. */
+  /** Left out of alerts, by a `moorse.alerts: "false"` label or a config override. */
   muted: boolean;
   /** Epoch milliseconds. */
   startedAt: number | null;
@@ -48,7 +48,7 @@ export interface ContainerInfo {
   ports: PortMapping[];
   url: string | null;
   icon: string | null;
-  /** True for the container dot.dash itself runs in. */
+  /** True for the container moorse itself runs in. */
   self: boolean;
   /** Percent of one core, as `docker stats` reports it: 250 means two and a half cores. */
   cpu: number | null;

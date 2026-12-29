@@ -165,7 +165,7 @@ export function createApp(hub: Hub, env: Env) {
   app.post("/api/machines/:machine/containers/:container/:action", async (c) => {
     // A custom header cannot be sent across origins without a preflight we never
     // approve, which keeps other sites from clicking these buttons for the viewer.
-    if (c.req.header("x-dotdash") !== "1") throw new HttpError(403, "Missing X-Dotdash header");
+    if (c.req.header("x-moorse") !== "1") throw new HttpError(403, "Missing X-Moorse header");
     const site = c.req.header("sec-fetch-site");
     if (site && site !== "same-origin") throw new HttpError(403, "Cross-site requests are refused");
     if (!viewer(c).canAct) throw new HttpError(403, "This dashboard is read-only for you");
@@ -211,7 +211,7 @@ export function createApp(hub: Hub, env: Env) {
     });
   });
 
-  // The agent endpoints let another dot.dash show this machine. Off unless a token is set.
+  // The agent endpoints let another moorse show this machine. Off unless a token is set.
   app.use("/api/agent/*", async (c, next) => {
     if (!env.agentToken) throw new HttpError(404, "The agent is not enabled on this machine");
     const given = /^Bearer (.+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
@@ -221,7 +221,7 @@ export function createApp(hub: Hub, env: Env) {
 
   app.get("/api/agent/state", (c) => {
     const state = hub.agentState();
-    if (!state) throw new HttpError(404, "This dot.dash has no local machine");
+    if (!state) throw new HttpError(404, "This moorse has no local machine");
     c.header("cache-control", "no-store");
     return c.json(state);
   });
@@ -231,7 +231,7 @@ export function createApp(hub: Hub, env: Env) {
     const action = c.req.param("action");
     if (!isAction(action)) throw new HttpError(400, `Unknown action "${action}"`);
     const machine = hub.localMachineId;
-    if (!machine) throw new HttpError(404, "This dot.dash has no local machine");
+    if (!machine) throw new HttpError(404, "This moorse has no local machine");
     await hub.action(machine, c.req.param("container"), action);
     log("info", `${action} ${c.req.param("container").slice(0, 12)} (via agent)`);
     return c.json({ ok: true });
@@ -239,7 +239,7 @@ export function createApp(hub: Hub, env: Env) {
 
   app.get("/api/agent/containers/:container/logs", (c) => {
     const machine = hub.localMachineId;
-    if (!machine) throw new HttpError(404, "This dot.dash has no local machine");
+    if (!machine) throw new HttpError(404, "This moorse has no local machine");
     const abort = new AbortController();
     c.req.raw.signal.addEventListener("abort", () => abort.abort());
     const lines = hub.logs(machine, c.req.param("container"), {
@@ -294,7 +294,7 @@ export function createApp(hub: Hub, env: Env) {
     const index = await assets.serve("/index.html", c.req.raw);
     if (index) return index;
     return c.text(
-      "dot.dash is running, but the interface has not been built. Run `bun run build`, or use `bun run dev`.",
+      "moorse is running, but the interface has not been built. Run `bun run build`, or use `bun run dev`.",
       503,
     );
   });

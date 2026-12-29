@@ -37,7 +37,7 @@ export interface MachineSource {
   logs(containerId: string, options: LogOptions): AsyncGenerator<LogLine[]>;
 }
 
-/** What one dot.dash hands another over `/api/agent/state`. */
+/** What one moorse hands another over `/api/agent/state`. */
 export interface AgentState {
   info: MachineInfo | null;
   sample: SystemSample | null;
@@ -166,7 +166,7 @@ export class LocalSource implements MachineSource {
   }
 }
 
-/** A machine read through another dot.dash's agent endpoints. */
+/** A machine read through another moorse's agent endpoints. */
 export class RemoteSource implements MachineSource {
   private readonly base: string;
   private stopLoop: (() => void) | null = null;
@@ -222,7 +222,7 @@ export class RemoteSource implements MachineSource {
       // Nothing of an answer that does not fit is used: the machine might as well not have answered.
       if (!answer.ok) {
         throw new UnreadableAnswer(
-          `${this.name} sent an answer dot.dash could not read (${answer.problem})`,
+          `${this.name} sent an answer moorse could not read (${answer.problem})`,
         );
       }
       const { state } = answer;
@@ -313,14 +313,14 @@ export class RemoteSource implements MachineSource {
   }
 }
 
-/** The agent answered, but not with a state this dot.dash can use. */
+/** The agent answered, but not with a state this moorse can use. */
 class UnreadableAnswer extends Error {
   override name = "UnreadableAnswer";
 }
 
 async function failureText(response: Response): Promise<string> {
   if (response.status === 401 || response.status === 403) return "The agent rejected the token";
-  if (response.status === 404) return "No dot.dash agent at that address";
+  if (response.status === 404) return "No moorse agent at that address";
   try {
     const body = (await response.json()) as { error?: string };
     if (body.error) return body.error;

@@ -162,7 +162,7 @@ describe("MacmonTemp", () => {
   });
 
   test("reads the average from a running macmon, and forgets it once stale", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "dotdash-macmon-"));
+    const dir = mkdtempSync(join(tmpdir(), "moorse-macmon-"));
     const fake = join(dir, "macmon");
     writeFileSync(
       fake,
@@ -225,7 +225,7 @@ describe("parseMacmonGpu", () => {
 
 describe("the GPU from macmon", () => {
   async function running(line: string, check: (temp: MacmonTemp) => void): Promise<void> {
-    const dir = mkdtempSync(join(tmpdir(), "dotdash-macmon-"));
+    const dir = mkdtempSync(join(tmpdir(), "moorse-macmon-"));
     const fake = join(dir, "macmon");
     writeFileSync(fake, `#!/bin/sh\necho '${line}'\nexec sleep 30\n`);
     chmodSync(fake, 0o755);

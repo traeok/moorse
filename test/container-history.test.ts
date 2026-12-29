@@ -40,7 +40,7 @@ const CONTAINER: ContainerInfo = {
 };
 
 const DOCKER = { available: true, error: null };
-const env = readEnv({ DOTDASH_STATIC: "/nonexistent" });
+const env = readEnv({ MOORSE_STATIC: "/nonexistent" });
 // The source is replaced below, so nothing is ever asked of this address.
 const config = parseConfig(
   "machines:\n  - id: atlas\n    url: http://127.0.0.1:1\n",

@@ -1,22 +1,22 @@
-# dot.dash configuration
+# moorse configuration
 #
-# Copy this to config/dotdash.yaml and edit. Every key is optional: with no file
-# at all, dot.dash shows the machine it runs on and every container on it.
+# Copy this to config/moorse.yaml and edit. Every key is optional: with no file
+# at all, moorse shows the machine it runs on and every container on it.
 # Edits are picked up as soon as the file is saved; no restart needed.
 #
 # Anywhere a string appears you can write ${NAME} to pull in an environment
 # variable, which keeps tokens out of this file.
 
 # Shown in the header and the browser tab.
-title: dot.dash
+title: moorse
 
 # How often vitals are read, and how far back the charts can reach.
 sample:
   interval: 2s # 1s to 60s
   history: 1h # 5m to 6h, kept in memory only
 
-# Machines to show. The one without a `url` is the machine dot.dash runs on.
-# The others are read from a dot.dash running there (see README, "More machines").
+# Machines to show. The one without a `url` is the machine moorse runs on.
+# The others are read from a moorse running there (see README, "More machines").
 machines:
   - id: local
     # name: atlas            # defaults to the hostname
@@ -45,12 +45,12 @@ containers:
   # as labels on the container itself, which is usually the better home for them:
   #
   #   labels:
-  #     dotdash.name: Jellyfin
-  #     dotdash.url: https://jellyfin.tail1234.ts.net
-  #     dotdash.icon: di:jellyfin
-  #     dotdash.group: Media
-  #     dotdash.hide: "true"
-  #     dotdash.alerts: "false"   # never alert about this one
+  #     moorse.name: Jellyfin
+  #     moorse.url: https://jellyfin.tail1234.ts.net
+  #     moorse.icon: di:jellyfin
+  #     moorse.group: Media
+  #     moorse.hide: "true"
+  #     moorse.alerts: "false"   # never alert about this one
   #
   # What is written here wins over labels. A url can be any address but one that
   # runs script (javascript:, data:, vbscript:): refused here, ignored on a label.
@@ -100,7 +100,7 @@ services: []
 # Starting, stopping and restarting containers from the dashboard.
 actions:
   enabled: true
-  # Tailscale logins allowed to act. When dot.dash sits behind `tailscale serve`
+  # Tailscale logins allowed to act. When moorse sits behind `tailscale serve`
   # it knows who is looking; everyone else gets a read-only view. Leave empty to
   # let anyone who can reach the dashboard act.
   allow: []
@@ -119,7 +119,7 @@ actions:
 # alerts:
 #   ntfy:
 #     url: https://ntfy.tail1234.ts.net
-#     topic: dotdash
+#     topic: moorse
 #     token: ${NTFY_TOKEN} # when the server asks for one to publish
 #   link: https://atlas.tail1234.ts.net # where tapping a notification goes
 #   offlineAfter: 1m # 10s to 1h
