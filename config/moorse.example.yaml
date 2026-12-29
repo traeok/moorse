@@ -16,7 +16,7 @@ sample:
   history: 1h # 5m to 6h, kept in memory only
 
 # Machines to show. The one without a `url` is the machine moorse runs on.
-# The others are read from a moorse running there (see README, "More machines").
+# The others are read from a moorse running there (see docs/multi-machine.md).
 machines:
   - id: local
     # name: atlas            # defaults to the hostname

@@ -7,7 +7,7 @@
 # The second command publishes it at https://<machine>.<tailnet>.ts.net
 #
 # This file is for Linux. On a Mac, containers run inside a Linux VM and would
-# report the VM's vitals, not the Mac's: see README, "On a Mac".
+# report the VM's vitals, not the Mac's: see docs/installation.md#macos.
 
 services:
   moorse:
@@ -33,7 +33,7 @@ services:
       MOORSE_HOST: 127.0.0.1
       MOORSE_PORT: ${MOORSE_PORT:-7070}
       MOORSE_HOST_ROOT: /host
-      # Set this on a machine another moorse should read (see README, "More machines").
+      # Set this on a machine another moorse should read (see docs/multi-machine.md).
       MOORSE_AGENT_TOKEN: ${MOORSE_AGENT_TOKEN:-}
       # Optional: directory of Docker Compose stacks (one subfolder per stack).
       # MOORSE_STACKS: /stacks

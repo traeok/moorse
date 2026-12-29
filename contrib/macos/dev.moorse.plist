@@ -3,7 +3,7 @@
 <!--
   Runs moorse from login. A LaunchAgent rather than a daemon, because the
   Docker engines for macOS run per user and keep their sockets in the home folder.
-  launchd does not expand ~, so replace __HOME__ first (see README, "On a Mac").
+  launchd does not expand ~, so replace __HOME__ first (see docs/installation.md#macos).
 -->
 <plist version="1.0">
 <dict>
