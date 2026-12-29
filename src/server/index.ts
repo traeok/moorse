@@ -4,6 +4,7 @@ import { Alerts, Ntfy } from "./alerts";
 import { createApp } from "./app";
 import { type Config, ConfigError, loadConfig, readEnv } from "./config";
 import { Hub } from "./hub";
+import { createShellWebSocketHandler, type ShellSocketData } from "./shell";
 import { log } from "./util";
 import { VERSION } from "./version";
 
@@ -37,13 +38,24 @@ try {
   process.exit(1);
 }
 
-const server = Bun.serve({
+const server = Bun.serve<ShellSocketData>({
   hostname: env.host,
   port: env.port,
   // Live streams send a ping every 15 seconds, well inside this.
   idleTimeout: 120,
-  fetch: (request, server) =>
-    runtime.app.fetch(request, { peer: server.requestIP(request)?.address ?? null }),
+  websocket: createShellWebSocketHandler(),
+  async fetch(request, server) {
+    let upgraded = false;
+    const response = await runtime.app.fetch(request, {
+      peer: server.requestIP(request)?.address ?? null,
+      upgrade: (req, data) => {
+        upgraded = server.upgrade(req, { data });
+        return upgraded;
+      },
+    });
+    if (upgraded) return undefined as unknown as Response;
+    return response;
+  },
 });
 
 log("info", `moorse ${VERSION} listening on http://${server.hostname}:${server.port}`);

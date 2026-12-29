@@ -7,7 +7,9 @@ import type { ContainerInfo } from "../src/shared/types";
 const page = globalThis as unknown as { document?: unknown };
 const stood = page.document === undefined;
 if (stood) page.document = { documentElement: { dataset: {} } };
-const { UsageCards, containerFacts, hasNetwork } = await import("../src/client/ContainerSheet");
+const { ShellStatusBadge, UsageCards, containerFacts, hasNetwork } = await import(
+  "../src/client/ContainerSheet"
+);
 if (stood) delete page.document;
 
 const RUNNING: ContainerInfo = {
@@ -109,5 +111,45 @@ describe("the detail view's facts", () => {
 
   test("of a container without network readings are as before", () => {
     expect(names(containerFacts(HOST, false))).toEqual(["Image", "Name", "ID", "Created"]);
+  });
+});
+
+describe("the shell status badge", () => {
+  test("renders each connection state clearly", () => {
+    expect(
+      renderToStaticMarkup(
+        <ShellStatusBadge running={false} status={{ state: "connecting" }} />,
+      ),
+    ).toContain("Not running");
+
+    const connected = renderToStaticMarkup(
+      <ShellStatusBadge
+        running={true}
+        status={{ state: "connected", shell: "demo", cols: 92, rows: 28 }}
+      />,
+    );
+    expect(connected).toContain("Connected");
+    expect(connected).toContain('data-tip="demo · 92×28"');
+
+    expect(
+      renderToStaticMarkup(
+        <ShellStatusBadge running={true} status={{ state: "exited", code: 130 }} />,
+      ),
+    ).toContain("Exited (130)");
+
+    expect(
+      renderToStaticMarkup(
+        <ShellStatusBadge running={true} status={{ state: "exited", code: 0 }} />,
+      ),
+    ).toContain("Exited");
+
+    const failed = renderToStaticMarkup(
+      <ShellStatusBadge
+        running={true}
+        status={{ state: "failed", message: "No shell in container" }}
+      />,
+    );
+    expect(failed).toContain("Disconnected");
+    expect(failed).toContain('data-tip="No shell in container"');
   });
 });

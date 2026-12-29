@@ -5,12 +5,14 @@ import type {
   FsUsage,
   LogLine,
   MachineInfo,
+  ShellServerEvent,
   SystemSample,
 } from "../shared/types";
 import { readAgentState } from "./agent-state";
 import type { Config, Env, MachineConfig } from "./config";
 import { ContainerCollector, detectSelfId } from "./containers";
 import { DockerClient, DockerError, findDockerSocket } from "./docker";
+import type { ShellOptions, ShellSession } from "./shell";
 import { LinuxSystemReader, type VitalsReader } from "./system";
 import { DarwinSystemReader } from "./system-darwin";
 import { errorMessage, every, log } from "./util";
@@ -35,6 +37,7 @@ export interface MachineSource {
   stop(): void;
   action(containerId: string, action: ContainerAction): Promise<void>;
   logs(containerId: string, options: LogOptions): AsyncGenerator<LogLine[]>;
+  shell(containerId: string, options: ShellOptions): Promise<ShellSession>;
 }
 
 /** What one moorse hands another over `/api/agent/state`. */
@@ -163,6 +166,10 @@ export class LocalSource implements MachineSource {
 
   logs(containerId: string, options: LogOptions): AsyncGenerator<LogLine[]> {
     return this.docker.logs(containerId, options);
+  }
+
+  shell(containerId: string, options: ShellOptions): Promise<ShellSession> {
+    return this.docker.exec(containerId, options);
   }
 }
 
@@ -310,6 +317,150 @@ export class RemoteSource implements MachineSource {
     } finally {
       reader.cancel().catch(() => {});
     }
+  }
+
+  shell(containerId: string, options: ShellOptions): Promise<ShellSession> {
+    const wsBase = this.base.replace(/^http(?=:\/\/)/i, "ws").replace(/^https(?=:\/\/)/i, "wss");
+    const query = new URLSearchParams({
+      cols: String(options.cols),
+      rows: String(options.rows),
+    });
+    const url = `${wsBase}/api/agent/containers/${encodeURIComponent(containerId)}/shell?${query}`;
+
+    return new Promise((resolve, reject) => {
+      if (options.signal.aborted) {
+        reject(new Error("Shell cancelled"));
+        return;
+      }
+
+      // Bun's WebSocket accepts `{ headers }`; DOM's lib types only list subprotocols.
+      const ws = new WebSocket(url, { headers: this.headers() } as unknown as string[]);
+      ws.binaryType = "arraybuffer";
+
+      let settled = false;
+      let closed = false;
+      const dataListeners: ((chunk: Uint8Array) => void)[] = [];
+      const exitListeners: ((code: number | null, error?: string) => void)[] = [];
+      const pending: Uint8Array[] = [];
+      let exited: { code: number | null; error?: string } | null = null;
+
+      const emitData = (chunk: Uint8Array) => {
+        if (closed || chunk.byteLength === 0) return;
+        if (dataListeners.length === 0) {
+          pending.push(chunk);
+          return;
+        }
+        for (const listener of dataListeners) listener(chunk);
+      };
+
+      const emitExit = (code: number | null, error?: string) => {
+        if (exited) return;
+        closed = true;
+        exited = { code, error };
+        for (const listener of exitListeners) listener(code, error);
+      };
+
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close(1000);
+        }
+      };
+
+      const onAbort = () => {
+        close();
+        if (!settled) {
+          settled = true;
+          reject(new Error("Shell cancelled"));
+        }
+      };
+      options.signal.addEventListener("abort", onAbort, { once: true });
+
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          close();
+          reject(new Error("The remote agent did not answer in time"));
+        }
+      }, 10_000);
+
+      ws.onmessage = (event) => {
+        if (typeof event.data === "string") {
+          let parsed: ShellServerEvent;
+          try {
+            parsed = JSON.parse(event.data) as ShellServerEvent;
+          } catch {
+            return;
+          }
+          if (parsed.type === "ready" && !settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve({
+              shell: parsed.shell,
+              write(data) {
+                if (!closed && ws.readyState === WebSocket.OPEN) ws.send(new Uint8Array(data));
+              },
+              resize(cols, rows) {
+                if (!closed && ws.readyState === WebSocket.OPEN) {
+                  ws.send(JSON.stringify({ type: "resize", cols, rows }));
+                }
+              },
+              close,
+              onData(listener) {
+                dataListeners.push(listener);
+                if (pending.length > 0) {
+                  for (const chunk of pending.splice(0)) listener(chunk);
+                }
+              },
+              onExit(listener) {
+                exitListeners.push(listener);
+                if (exited) listener(exited.code, exited.error);
+              },
+            });
+          } else if (parsed.type === "error") {
+            clearTimeout(timer);
+            if (!settled) {
+              settled = true;
+              close();
+              reject(new Error(parsed.message));
+            } else {
+              emitExit(null, parsed.message);
+            }
+          } else if (parsed.type === "exit") {
+            emitExit(parsed.code);
+          }
+          return;
+        }
+        if (event.data instanceof ArrayBuffer) {
+          emitData(new Uint8Array(event.data));
+        } else if (event.data instanceof Uint8Array) {
+          emitData(event.data);
+        }
+      };
+
+      ws.onerror = () => {
+        clearTimeout(timer);
+        options.signal.removeEventListener("abort", onAbort);
+        if (!settled) {
+          settled = true;
+          reject(new Error("Could not open a shell on the remote agent"));
+        } else if (!closed) {
+          emitExit(null, "Lost connection to the remote agent");
+        }
+      };
+
+      ws.onclose = () => {
+        clearTimeout(timer);
+        options.signal.removeEventListener("abort", onAbort);
+        if (!settled) {
+          settled = true;
+          reject(new Error("The remote agent refused the shell connection"));
+        } else if (!closed && !exited) {
+          emitExit(null);
+        }
+      };
+    });
   }
 }
 

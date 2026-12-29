@@ -1,25 +1,42 @@
 import clsx from "clsx";
-import { ArrowDown, ArrowUpRight, Pause, Play, RotateCw, Square, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUpRight,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  RotateCw,
+  Square,
+  Terminal,
+  X,
+} from "lucide-react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ContainerInfo, LogLine, MachineState } from "../shared/types";
+import type { ShellStatus } from "./ContainerShell";
 import { MirrorChart } from "./charts/MirrorChart";
 import { TimeChart } from "./charts/TimeChart";
 import { Avatar } from "./components/Avatar";
 import { Glyph } from "./components/Glyph";
+import { Segmented } from "./components/Segmented";
 import { bytes, clock, duration, percent, rate } from "./lib/format";
 import { useNow } from "./lib/hooks";
 import { niceByteCeiling, summarize } from "./lib/series";
 import { containerLink, containerStatus, portUrl } from "./lib/status";
-import { act, closeContainer, useStore } from "./store";
+import { act, closeContainer, type SheetTab, useStore } from "./store";
+
+const ContainerShell = lazy(() => import("./ContainerShell"));
 
 const ICON = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
 const MAX_LINES = 2000;
 
-/** The detail view for one container: actions, recent usage, facts and a live log. */
+/** The detail view for one container: actions, recent usage, facts, live logs and shell. */
 export function ContainerSheet() {
   const open = useStore((s) => s.open);
+  const openTab = useStore((s) => s.openTab);
   const dash = useStore((s) => s.dash);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [expanded, setExpanded] = useState(false);
   // Keeps the last container on screen while the sheet slides shut.
   const last = useRef<{ machine: MachineState; container: ContainerInfo } | null>(null);
 
@@ -38,6 +55,12 @@ export function ContainerSheet() {
     if (!present && open) closeContainer();
   }, [present, open]);
 
+  // Reset sheet expansion whenever a different container opens or the sheet closes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: open identifies the container session
+  useEffect(() => {
+    setExpanded(false);
+  }, [open]);
+
   const shown = last.current;
 
   return (
@@ -45,7 +68,14 @@ export function ContainerSheet() {
     <dialog
       ref={dialog}
       className="sheet"
+      data-expanded={expanded || undefined}
       aria-label={shown ? `${shown.container.label} details` : "Container details"}
+      onCancel={(event) => {
+        // Let Escape go to vim/htop/less when focus is inside the live terminal.
+        if (document.activeElement?.closest(".shell-term")) {
+          event.preventDefault();
+        }
+      }}
       onClose={closeContainer}
       onClick={(event) => {
         if (event.target === dialog.current) dialog.current.close();
@@ -53,12 +83,16 @@ export function ContainerSheet() {
     >
       {shown && dash && (
         <Details
+          key={`${shown.machine.id}/${shown.container.id}`}
           machine={shown.machine}
           container={shown.container}
           canAct={dash.canAct}
           portLinks={dash.portLinks}
           step={Math.max(dash.interval * 2, 4000)}
           live={present}
+          initialTab={dash.canAct ? openTab : "logs"}
+          expanded={expanded}
+          onToggleExpand={() => setExpanded((current) => !current)}
           onClose={() => dialog.current?.close()}
         />
       )}
@@ -74,16 +108,51 @@ interface DetailsProps {
   /** Milliseconds between container readings. */
   step: number;
   live: boolean;
+  initialTab: SheetTab;
+  expanded: boolean;
+  onToggleExpand: () => void;
   onClose: () => void;
 }
 
-function Details({ machine, container: c, canAct, portLinks, step, live, onClose }: DetailsProps) {
+function Details({
+  machine,
+  container: c,
+  canAct,
+  portLinks,
+  step,
+  live,
+  initialTab,
+  expanded,
+  onToggleExpand,
+  onClose,
+}: DetailsProps) {
   const now = useNow(30_000);
   const busy = useStore((s) => s.pending[c.id] !== undefined);
   const status = containerStatus(c);
   const up = c.state === "running" || c.state === "restarting" || c.state === "paused";
+  const running = c.state === "running";
   const link = containerLink(c, machine, portLinks);
   const end = machine.sample?.t ?? now;
+  const [tab, setTab] = useState<SheetTab>(initialTab);
+  const [shellOpened, setShellOpened] = useState(initialTab === "shell");
+  const [shellAttempt, setShellAttempt] = useState(0);
+  const [shellStatus, setShellStatus] = useState<ShellStatus>({ state: "connecting" });
+
+  // If the viewer loses permission (config reload), fall back to logs.
+  const activeTab: SheetTab = canAct ? tab : "logs";
+
+  // Reset the mounted shell whenever the container stops or restarts.
+  const shellSessionKey = `${c.id}:${c.startedAt}:${running}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset shell state per container run
+  useEffect(() => {
+    setShellStatus({ state: "connecting" });
+    setShellAttempt(0);
+  }, [shellSessionKey]);
+
+  const selectTab = (next: SheetTab) => {
+    setTab(next);
+    if (next === "shell") setShellOpened(true);
+  };
 
   const since =
     up && c.startedAt
@@ -118,115 +187,134 @@ function Details({ machine, container: c, canAct, portLinks, step, live, onClose
         </button>
       </header>
 
-      <div className="flex flex-wrap gap-2 px-5 pt-4">
-        {link && (
-          <a className="btn btn-primary" href={link} target="_blank" rel="noreferrer">
-            Open
-            <ArrowUpRight {...ICON} />
-          </a>
-        )}
-        {canAct && up && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => act(machine.id, c, "restart")}
-          >
-            <RotateCw {...ICON} />
-            Restart
-          </button>
-        )}
-        {canAct && up && !c.self && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => act(machine.id, c, "stop")}
-          >
-            <Square {...ICON} />
-            Stop
-          </button>
-        )}
-        {canAct && c.state === "running" && !c.self && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => act(machine.id, c, "pause")}
-          >
-            <Pause {...ICON} />
-            Pause
-          </button>
-        )}
-        {canAct && c.state === "paused" && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => act(machine.id, c, "unpause")}
-          >
-            <Play {...ICON} />
-            Resume
-          </button>
-        )}
-        {canAct && !up && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => act(machine.id, c, "start")}
-          >
-            <Play {...ICON} />
-            Start
-          </button>
-        )}
-        {c.self && <span className="meta self-center">This container runs the dashboard</span>}
-      </div>
-
-      {up && <UsageCards container={c} end={end} step={step} />}
-
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 px-5 pt-4 text-[13px] leading-5">
-        {facts.map(([name, value]) => (
-          <div key={name} className="contents">
-            <dt className="text-ink-3">{name}</dt>
-            <dd className="truncate font-mono text-[12px] text-ink-2">{value}</dd>
+      {!expanded && (
+        <>
+          <div className="flex flex-wrap gap-2 px-5 pt-4">
+            {link && (
+              <a className="btn btn-primary" href={link} target="_blank" rel="noreferrer">
+                Open
+                <ArrowUpRight {...ICON} />
+              </a>
+            )}
+            {canAct && up && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => act(machine.id, c, "restart")}
+              >
+                <RotateCw {...ICON} />
+                Restart
+              </button>
+            )}
+            {canAct && up && !c.self && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => act(machine.id, c, "stop")}
+              >
+                <Square {...ICON} />
+                Stop
+              </button>
+            )}
+            {canAct && c.state === "running" && !c.self && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => act(machine.id, c, "pause")}
+              >
+                <Pause {...ICON} />
+                Pause
+              </button>
+            )}
+            {canAct && c.state === "paused" && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => act(machine.id, c, "unpause")}
+              >
+                <Play {...ICON} />
+                Resume
+              </button>
+            )}
+            {canAct && !up && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => act(machine.id, c, "start")}
+              >
+                <Play {...ICON} />
+                Start
+              </button>
+            )}
+            {c.self && <span className="meta self-center">This container runs the dashboard</span>}
           </div>
-        ))}
-        {c.ports.length > 0 && (
-          <div className="contents">
-            <dt className="text-ink-3">Ports</dt>
-            <dd className="flex flex-wrap gap-1.5">
-              {c.ports.map((port) => {
-                const text = `${port.host}:${port.container}${port.proto === "udp" ? "/udp" : ""}`;
-                const className =
-                  "rounded-md bg-raised px-1.5 font-mono text-[12px] leading-5 text-ink-2";
-                return port.proto === "tcp" && portLinks && up ? (
-                  <a
-                    key={text}
-                    className={`${className} transition-colors hover:bg-raised-2 hover:text-ink`}
-                    href={portUrl(port.host, machine)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {text}
-                  </a>
-                ) : (
-                  <span key={text} className={className}>
-                    {text}
-                  </span>
-                );
-              })}
-            </dd>
-          </div>
-        )}
-      </dl>
 
-      <Logs
-        // A restart ends the old stream, so key on the start time to pick the new one up.
-        key={`${c.id}:${c.startedAt}:${up}`}
-        machineId={machine.id}
-        containerId={c.id}
-        enabled={live}
+          {up && <UsageCards container={c} end={end} step={step} />}
+
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 px-5 pt-4 text-[13px] leading-5">
+            {facts.map(([name, value]) => (
+              <div key={name} className="contents">
+                <dt className="text-ink-3">{name}</dt>
+                <dd className="truncate font-mono text-[12px] text-ink-2">{value}</dd>
+              </div>
+            ))}
+            {c.ports.length > 0 && (
+              <div className="contents">
+                <dt className="text-ink-3">Ports</dt>
+                <dd className="flex flex-wrap gap-1.5">
+                  {c.ports.map((port) => {
+                    const text = `${port.host}:${port.container}${port.proto === "udp" ? "/udp" : ""}`;
+                    const className =
+                      "rounded-md bg-raised px-1.5 font-mono text-[12px] leading-5 text-ink-2";
+                    return port.proto === "tcp" && portLinks && up ? (
+                      <a
+                        key={text}
+                        className={`${className} transition-colors hover:bg-raised-2 hover:text-ink`}
+                        href={portUrl(port.host, machine)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {text}
+                      </a>
+                    ) : (
+                      <span key={text} className={className}>
+                        {text}
+                      </span>
+                    );
+                  })}
+                </dd>
+              </div>
+            )}
+          </dl>
+        </>
+      )}
+
+      <ConsoleSection
+        machine={machine}
+        container={c}
+        canAct={canAct}
+        live={live}
+        up={up}
+        running={running}
+        busy={busy}
+        tab={activeTab}
+        onTab={selectTab}
+        shellOpened={shellOpened}
+        shellSessionKey={shellSessionKey}
+        shellAttempt={shellAttempt}
+        shellStatus={shellStatus}
+        onShellStatus={setShellStatus}
+        onReconnect={() => {
+          setShellStatus({ state: "connecting" });
+          setShellAttempt((n) => n + 1);
+        }}
+        expanded={expanded}
+        onToggleExpand={onToggleExpand}
       />
     </div>
   );
@@ -386,19 +474,280 @@ function Card({ title, value, wide = false, children }: CardProps) {
 
 type LogState = "loading" | "live" | "ended" | "failed";
 
+interface ConsoleSectionProps {
+  machine: MachineState;
+  container: ContainerInfo;
+  canAct: boolean;
+  live: boolean;
+  up: boolean;
+  running: boolean;
+  busy: boolean;
+  tab: SheetTab;
+  onTab: (tab: SheetTab) => void;
+  shellOpened: boolean;
+  shellSessionKey: string;
+  shellAttempt: number;
+  shellStatus: ShellStatus;
+  onShellStatus: (status: ShellStatus) => void;
+  onReconnect: () => void;
+  expanded: boolean;
+  onToggleExpand: () => void;
+}
+
+/** Bottom pane of the container sheet: switches between live Logs and an interactive Shell. */
+function ConsoleSection({
+  machine,
+  container: c,
+  canAct,
+  live,
+  up,
+  running,
+  busy,
+  tab,
+  onTab,
+  shellOpened,
+  shellSessionKey,
+  shellAttempt,
+  shellStatus,
+  onShellStatus,
+  onReconnect,
+  expanded,
+  onToggleExpand,
+}: ConsoleSectionProps) {
+  const [logState, setLogState] = useState<LogState>("loading");
+
+  const showReconnect =
+    tab === "shell" &&
+    running &&
+    (shellStatus.state === "exited" || shellStatus.state === "failed");
+
+  return (
+    <section className="relative mt-4 flex min-h-48 flex-1 flex-col border-t border-line">
+      <header className="flex items-center justify-between gap-2 px-5 py-2.5">
+        {canAct ? (
+          <Segmented
+            label="Console view"
+            value={tab}
+            options={[
+              { value: "logs", label: "Logs" },
+              { value: "shell", label: "Shell" },
+            ]}
+            onChange={onTab}
+          />
+        ) : (
+          <h3 className="tile-title">Logs</h3>
+        )}
+
+        <div className="flex items-center gap-2">
+          {tab === "logs" ? (
+            <span className="meta flex items-center gap-1.5">
+              {logState === "live" && (
+                <>
+                  <Glyph shape="dot" tone="good" />
+                  Following
+                </>
+              )}
+              {logState === "ended" && "Stream ended"}
+            </span>
+          ) : (
+            <ShellStatusBadge running={running} status={shellStatus} />
+          )}
+
+          {showReconnect && (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Reconnect shell"
+              data-tip="Reconnect"
+              onClick={onReconnect}
+            >
+              <RotateCw {...ICON} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={expanded ? "Restore size" : "Expand"}
+            data-tip={expanded ? "Restore size" : "Expand"}
+            onClick={onToggleExpand}
+          >
+            {expanded ? <Minimize2 {...ICON} /> : <Maximize2 {...ICON} />}
+          </button>
+        </div>
+      </header>
+
+      <div className={clsx("relative flex min-h-0 flex-1 flex-col", tab !== "logs" && "hidden")}>
+        <Logs
+          // A restart ends the old stream, so key on the start time to pick the new one up.
+          key={`${c.id}:${c.startedAt}:${up}`}
+          machineId={machine.id}
+          containerId={c.id}
+          enabled={live}
+          onState={setLogState}
+        />
+      </div>
+
+      {canAct && (
+        <div
+          className={clsx("relative flex min-h-0 flex-1 flex-col", tab !== "shell" && "hidden")}
+        >
+          {!running ? (
+            <ShellUnavailable
+              container={c}
+              machineId={machine.id}
+              busy={busy}
+            />
+          ) : (
+            shellOpened &&
+            live && (
+              <Suspense
+                fallback={
+                  <p className="flex items-center gap-2 px-5 pt-2 text-[13px] text-ink-3">
+                    <Glyph shape="busy" />
+                    Loading terminal
+                  </p>
+                }
+              >
+                <ContainerShell
+                  key={shellSessionKey}
+                  machineId={machine.id}
+                  containerId={c.id}
+                  visible={tab === "shell"}
+                  attempt={shellAttempt}
+                  status={shellStatus}
+                  onStatus={onShellStatus}
+                  onReconnect={onReconnect}
+                />
+              </Suspense>
+            )
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Status badge shown on the right side of the Shell header. */
+export function ShellStatusBadge({
+  running,
+  status,
+}: {
+  running: boolean;
+  status: ShellStatus;
+}) {
+  if (!running) {
+    return (
+      <span className="meta flex items-center gap-1.5">
+        <Glyph shape="dash" tone="idle" />
+        Not running
+      </span>
+    );
+  }
+  switch (status.state) {
+    case "connecting":
+      return (
+        <span className="meta flex items-center gap-1.5">
+          <Glyph shape="busy" />
+          Connecting
+        </span>
+      );
+    case "connected":
+      return (
+        <span
+          className="meta flex items-center gap-1.5"
+          data-tip={`${status.shell} · ${status.cols}×${status.rows}`}
+        >
+          <Glyph shape="dot" tone="good" />
+          Connected
+        </span>
+      );
+    case "exited":
+      return (
+        <span className="meta flex items-center gap-1.5">
+          <Glyph shape="dash" tone="idle" />
+          {status.code !== null && status.code !== 0 ? `Exited (${status.code})` : "Exited"}
+        </span>
+      );
+    case "failed":
+      return (
+        <span className="meta flex items-center gap-1.5" data-tip={status.message}>
+          <Glyph shape="dash" tone="bad" />
+          Disconnected
+        </span>
+      );
+  }
+}
+
+function ShellUnavailable({
+  container: c,
+  machineId,
+  busy,
+}: {
+  container: ContainerInfo;
+  machineId: string;
+  busy: boolean;
+}) {
+  const paused = c.state === "paused";
+  const restarting = c.state === "restarting";
+  return (
+    <div className="grid min-h-0 flex-1 place-items-center px-6 pb-6 text-center">
+      <div className="flex flex-col items-center gap-3">
+        <div className="grid h-10 w-10 place-items-center rounded-xl bg-raised text-ink-3">
+          <Terminal size={18} strokeWidth={1.5} aria-hidden="true" />
+        </div>
+        <div>
+          <p className="text-[13px] font-medium text-ink-2">
+            {paused
+              ? "Container is paused"
+              : restarting
+                ? "Container is restarting"
+                : "Container is not running"}
+          </p>
+          <p className="mt-0.5 text-[12px] text-ink-3">
+            {paused
+              ? "Resume it to open an interactive shell."
+              : restarting
+                ? "A shell will be available once it is back up."
+                : "Start it to open an interactive shell."}
+          </p>
+        </div>
+        {!restarting && (
+          <button
+            type="button"
+            className="btn h-8 px-3 text-[12px]"
+            disabled={busy}
+            onClick={() => act(machineId, c, paused ? "unpause" : "start")}
+          >
+            <Play size={14} strokeWidth={1.5} aria-hidden="true" />
+            {paused ? "Resume" : "Start"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 interface LogsProps {
   machineId: string;
   containerId: string;
   enabled: boolean;
+  onState: (state: LogState) => void;
 }
 
-function Logs({ machineId, containerId, enabled }: LogsProps) {
+function Logs({ machineId, containerId, enabled, onState }: LogsProps) {
   const [lines, setLines] = useState<(LogLine & { id: number })[]>([]);
   const [state, setState] = useState<LogState>("loading");
   const [error, setError] = useState<string | null>(null);
   const [pinned, setPinned] = useState(true);
   const box = useRef<HTMLDivElement>(null);
   const nextId = useRef(0);
+  const onStateRef = useRef(onState);
+  onStateRef.current = onState;
+
+  useEffect(() => {
+    onStateRef.current(state);
+  }, [state]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -453,19 +802,7 @@ function Logs({ machineId, containerId, enabled }: LogsProps) {
           : null;
 
   return (
-    <section className="relative mt-4 flex min-h-40 flex-1 flex-col border-t border-line">
-      <header className="flex items-center justify-between px-5 py-2.5">
-        <h3 className="tile-title">Logs</h3>
-        <span className="meta flex items-center gap-1.5">
-          {state === "live" && (
-            <>
-              <Glyph shape="dot" tone="good" />
-              Following
-            </>
-          )}
-          {state === "ended" && "Stream ended"}
-        </span>
-      </header>
+    <>
       <div
         ref={box}
         className="logs scroll-y min-h-0 flex-1 pb-4"
@@ -495,6 +832,6 @@ function Logs({ machineId, containerId, enabled }: LogsProps) {
           Latest
         </button>
       )}
-    </section>
+    </>
   );
 }

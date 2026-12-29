@@ -18,6 +18,8 @@ export interface Toast {
   text: string;
 }
 
+export type SheetTab = "logs" | "shell";
+
 export interface Store {
   dash: DashState | null;
   connection: Connection;
@@ -31,6 +33,8 @@ export interface Store {
   toasts: Toast[];
   /** The container whose sheet is open, as "machine/container". */
   open: string | null;
+  /** Initial tab when the container sheet opens. */
+  openTab: SheetTab;
 }
 
 const listeners = new Set<() => void>();
@@ -60,6 +64,7 @@ let store: Store = {
   pending: {},
   toasts: [],
   open: null,
+  openTab: "logs",
 };
 
 function set(patch: Partial<Store>): void {
@@ -191,12 +196,16 @@ export function toggleTheme(): void {
   set({ theme });
 }
 
-export function openContainer(machineId: string, containerId: string): void {
-  set({ open: `${machineId}/${containerId}` });
+export function openContainer(
+  machineId: string,
+  containerId: string,
+  tab: SheetTab = "logs",
+): void {
+  set({ open: `${machineId}/${containerId}`, openTab: tab });
 }
 
 export function closeContainer(): void {
-  set({ open: null });
+  set({ open: null, openTab: "logs" });
 }
 
 let toastId = 0;

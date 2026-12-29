@@ -1,7 +1,10 @@
 import { existsSync } from "node:fs";
+import { createConnection, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { connect as connectTls } from "node:tls";
 import type { ContainerAction, LogLine } from "../shared/types";
+import type { ShellOptions, ShellSession } from "./shell";
 
 /**
  * A small client for the parts of the Docker Engine API the dashboard uses.
@@ -180,7 +183,13 @@ export class DockerClient {
 
   private async request(
     path: string,
-    init: { method?: string; timeout?: number; signal?: AbortSignal } = {},
+    init: {
+      method?: string;
+      timeout?: number;
+      signal?: AbortSignal;
+      body?: string;
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<Response> {
     const signals = [init.signal, init.timeout ? AbortSignal.timeout(init.timeout) : undefined];
     const signal = AbortSignal.any(signals.filter((s): s is AbortSignal => s !== undefined));
@@ -190,6 +199,8 @@ export class DockerClient {
       response = await fetch(base + path, {
         method: init.method ?? "GET",
         signal,
+        ...(init.headers ? { headers: init.headers } : {}),
+        ...(init.body !== undefined ? { body: init.body } : {}),
         ...(unix ? { unix } : {}),
       });
     } catch (error) {
@@ -272,6 +283,269 @@ export class DockerClient {
     } finally {
       reader.cancel().catch(() => {});
     }
+  }
+
+  /**
+   * Opens an interactive TTY shell inside a running container via Docker's
+   * `/containers/{id}/exec` + raw HTTP `Upgrade: tcp` hijack on `/exec/{id}/start`.
+   */
+  async exec(id: string, options: ShellOptions): Promise<ShellSession> {
+    const safeContainer = checkId(id);
+    // Prefer bash when installed (completion, history, colors), falling back to ash/sh on Alpine.
+    const cmd = [
+      "sh",
+      "-c",
+      "if command -v bash >/dev/null 2>&1; then exec bash; elif command -v ash >/dev/null 2>&1; then exec ash; else exec sh; fi",
+    ];
+    const created = await this.request(`/containers/${safeContainer}/exec`, {
+      method: "POST",
+      timeout: 10_000,
+      signal: options.signal,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        AttachStdin: true,
+        AttachStdout: true,
+        AttachStderr: true,
+        Tty: true,
+        Env: ["TERM=xterm-256color", "COLORTERM=truecolor"],
+        Cmd: cmd,
+      }),
+    });
+    const { Id: execId } = (await created.json()) as { Id?: string };
+    if (!execId || !SAFE_ID.test(execId)) {
+      throw new DockerError("Docker did not return an exec id");
+    }
+
+    const endpoint = this.endpoint();
+    const { socket, leftover } = await this.hijackExecStart(endpoint, execId, options);
+
+    const dataListeners: ((chunk: Uint8Array) => void)[] = [];
+    const exitListeners: ((code: number | null, error?: string) => void)[] = [];
+    const pending: Uint8Array[] = [];
+    if (leftover.byteLength > 0) pending.push(leftover);
+
+    let closed = false;
+    let exited: { code: number | null; error?: string } | null = null;
+
+    const emitData = (chunk: Uint8Array) => {
+      if (closed || chunk.byteLength === 0) return;
+      if (dataListeners.length === 0) {
+        pending.push(chunk);
+        return;
+      }
+      for (const listener of dataListeners) listener(chunk);
+    };
+
+    const emitExit = (code: number | null, error?: string) => {
+      if (exited) return;
+      closed = true;
+      exited = { code, error };
+      for (const listener of exitListeners) listener(code, error);
+    };
+
+    const resize = (cols: number, rows: number) => {
+      if (closed) return;
+      void this.request(`/exec/${execId}/resize?h=${rows}&w=${cols}`, {
+        method: "POST",
+        timeout: 4000,
+      })
+        .then((res) => res.body?.cancel())
+        .catch(() => {});
+    };
+
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      socket.destroy();
+    };
+
+    // Older Docker engines ignore ConsoleSize on /start, so send a resize once attached.
+    resize(options.cols, options.rows);
+
+    const onAbort = () => close();
+    options.signal.addEventListener("abort", onAbort, { once: true });
+
+    socket.on("data", (chunk: Buffer) => {
+      emitData(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+    });
+
+    socket.on("error", (error: Error) => {
+      options.signal.removeEventListener("abort", onAbort);
+      if (!closed) emitExit(null, describeFailure(error, endpoint.unix));
+    });
+
+    socket.on("close", () => {
+      options.signal.removeEventListener("abort", onAbort);
+      if (closed || exited) return;
+      void this.inspectExecExit(execId).then((code) => emitExit(code));
+    });
+
+    return {
+      shell: "sh",
+      write(data) {
+        if (!closed && !socket.destroyed) socket.write(data);
+      },
+      resize,
+      close,
+      onData(listener) {
+        dataListeners.push(listener);
+        if (pending.length > 0) {
+          for (const chunk of pending.splice(0)) listener(chunk);
+        }
+      },
+      onExit(listener) {
+        exitListeners.push(listener);
+        if (exited) listener(exited.code, exited.error);
+      },
+    };
+  }
+
+  private async inspectExecExit(execId: string): Promise<number | null> {
+    try {
+      const info = await this.json<{ ExitCode?: number }>(`/exec/${execId}/json`, 2000);
+      return typeof info.ExitCode === "number" ? info.ExitCode : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Opens a raw connection to the Docker socket and performs the HTTP/1.1
+   * `Upgrade: tcp` handshake for `/exec/{id}/start`.
+   */
+  private hijackExecStart(
+    endpoint: Endpoint,
+    execId: string,
+    options: ShellOptions,
+  ): Promise<{ socket: Socket; leftover: Uint8Array }> {
+    return new Promise((resolve, reject) => {
+      if (options.signal.aborted) {
+        reject(new DockerError("Shell cancelled"));
+        return;
+      }
+
+      const payload = JSON.stringify({
+        Detach: false,
+        Tty: true,
+        ConsoleSize: [options.rows, options.cols],
+      });
+      const url = new URL(endpoint.base);
+      const hostHeader = endpoint.unix ? "docker" : url.host;
+      const requestBytes = [
+        `POST /exec/${execId}/start HTTP/1.1`,
+        `Host: ${hostHeader}`,
+        "Content-Type: application/json",
+        "Connection: Upgrade",
+        "Upgrade: tcp",
+        `Content-Length: ${Buffer.byteLength(payload)}`,
+        "",
+        payload,
+      ].join("\r\n");
+
+      const socket: Socket = endpoint.unix
+        ? createConnection({ path: endpoint.unix })
+        : url.protocol === "https:"
+          ? connectTls({
+              host: url.hostname,
+              port: Number(url.port) || 443,
+              servername: url.hostname,
+            })
+          : createConnection({ host: url.hostname, port: Number(url.port) || 80 });
+
+      let settled = false;
+      let raw: Buffer = Buffer.alloc(0);
+      let status: number | null = null;
+      let headerEnd = -1;
+      const timer = setTimeout(() => {
+        fail(new DockerError("Docker did not answer in time"));
+      }, 10_000);
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        options.signal.removeEventListener("abort", onAbort);
+        socket.off("data", onData);
+        socket.off("error", onError);
+        socket.off("end", onEnd);
+        socket.off("close", onClose);
+      };
+
+      const fail = (error: DockerError) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        socket.destroy();
+        reject(error);
+      };
+
+      const onAbort = () => fail(new DockerError("Shell cancelled"));
+      options.signal.addEventListener("abort", onAbort, { once: true });
+
+      const parseErrorBody = (statusCode: number, bodyText: string) => {
+        let message = `Docker exec failed (${statusCode})`;
+        try {
+          const parsed = JSON.parse(bodyText.trim()) as { message?: string };
+          if (parsed.message) message = parsed.message;
+        } catch {
+          const clean = bodyText.trim();
+          if (clean) message = clean;
+        }
+        return new DockerError(message, statusCode);
+      };
+
+      const onData = (chunk: Buffer) => {
+        raw = raw.length === 0 ? chunk : Buffer.concat([raw, chunk]);
+        if (headerEnd === -1) {
+          headerEnd = raw.indexOf("\r\n\r\n");
+          if (headerEnd === -1) {
+            if (raw.length > 65_536) fail(new DockerError("Malformed response from Docker"));
+            return;
+          }
+          const head = raw.subarray(0, headerEnd).toString("utf8");
+          const statusMatch = /^HTTP\/1\.[01]\s+(\d{3})/.exec(head);
+          status = statusMatch ? Number(statusMatch[1]) : 500;
+          if (status === 101) {
+            settled = true;
+            cleanup();
+            const rest = raw.subarray(headerEnd + 4);
+            resolve({
+              socket,
+              leftover: new Uint8Array(rest.buffer, rest.byteOffset, rest.byteLength),
+            });
+            return;
+          }
+        }
+        if (status !== null && status !== 101 && raw.length > headerEnd + 4) {
+          const bodyText = raw.subarray(headerEnd + 4).toString("utf8");
+          if (bodyText.includes("}") || bodyText.length > 4096) {
+            fail(parseErrorBody(status, bodyText));
+          }
+        }
+      };
+
+      const onError = (error: Error) => {
+        fail(new DockerError(describeFailure(error, endpoint.unix)));
+      };
+
+      const onEnd = () => {
+        if (status !== null && status !== 101) {
+          fail(parseErrorBody(status, raw.subarray(headerEnd + 4).toString("utf8")));
+        } else {
+          fail(new DockerError("Docker closed the shell before it started"));
+        }
+      };
+
+      const onClose = () => {
+        if (!settled) onEnd();
+      };
+
+      socket.on("data", onData);
+      socket.on("error", onError);
+      socket.on("end", onEnd);
+      socket.on("close", onClose);
+      socket.on("connect", () => {
+        socket.write(requestBytes);
+      });
+    });
   }
 }
 

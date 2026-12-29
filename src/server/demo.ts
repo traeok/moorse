@@ -10,6 +10,8 @@ import type {
   ServicePoint,
   ServiceState,
 } from "../shared/types";
+import { createDemoShell } from "./demo-shell";
+import type { ShellOptions, ShellSession } from "./shell";
 import type { LogOptions, MachineSource, SourceEvent } from "./sources";
 
 /**
@@ -714,6 +716,22 @@ export class DemoSource implements MachineSource {
       stream: "stdout",
       text: `level=info msg="client connected" remote=100.92.14.${Math.floor(Math.random() * 250)}`,
     };
+  }
+
+  async shell(containerId: string, options: ShellOptions): Promise<ShellSession> {
+    const c = this.find(containerId);
+    if (c.state !== "running") throw new Error("Container is not running");
+    return createDemoShell(
+      {
+        name: c.spec.name,
+        image: c.spec.image,
+        project: c.spec.project,
+        startedAt: c.startedAt,
+        memBytes: c.spec.mem,
+      },
+      this.spec.info,
+      options,
+    );
   }
 }
 

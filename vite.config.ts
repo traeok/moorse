@@ -16,7 +16,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": { target: api, changeOrigin: false },
+      "/api": { target: api, changeOrigin: false, ws: true },
       "/icons": { target: api, changeOrigin: false },
     },
   },

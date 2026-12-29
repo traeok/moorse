@@ -5,7 +5,8 @@ import { streamSSE } from "hono/streaming";
 import { CONTAINER_ACTIONS, type ContainerAction, type StreamEvent } from "../shared/types";
 import type { Env } from "./config";
 import { DockerError } from "./docker";
-import { ForbiddenError, type Hub, NotFoundError, type Viewer } from "./hub";
+import { ConflictError, ForbiddenError, type Hub, NotFoundError, type Viewer } from "./hub";
+import { clampCols, clampRows, type ShellSocketData } from "./shell";
 import { StaticFiles } from "./static";
 import { errorMessage, log } from "./util";
 
@@ -13,6 +14,8 @@ import { errorMessage, log } from "./util";
 export interface Bindings {
   /** Address of whoever opened the connection, or null if unknown. */
   peer: string | null;
+  /** Upgrades a WebSocket request when served by `Bun.serve`. */
+  upgrade?: (request: Request, data: ShellSocketData) => boolean;
 }
 
 type AppContext = Context<{ Bindings: Bindings }>;
@@ -38,7 +41,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 class HttpError extends Error {
   constructor(
-    readonly status: 400 | 401 | 403 | 404,
+    readonly status: 400 | 401 | 403 | 404 | 409 | 426,
     message: string,
   ) {
     super(message);
@@ -106,6 +109,7 @@ export function createApp(hub: Hub, env: Env) {
     if (error instanceof HttpError) return c.json({ error: error.message }, error.status);
     if (error instanceof NotFoundError) return c.json({ error: error.message }, 404);
     if (error instanceof ForbiddenError) return c.json({ error: error.message }, 403);
+    if (error instanceof ConflictError) return c.json({ error: error.message }, 409);
     if (error instanceof DockerError) {
       const status = error.status === 404 ? 404 : error.status === 409 ? 409 : 502;
       return c.json({ error: error.message }, status);
@@ -211,6 +215,44 @@ export function createApp(hub: Hub, env: Env) {
     });
   });
 
+  app.get("/api/machines/:machine/containers/:container/shell", (c) => {
+    // WebSockets cannot send custom headers, so verify same-origin via Sec-Fetch-Site and Origin.
+    const site = c.req.header("sec-fetch-site");
+    if (site && site !== "same-origin") throw new HttpError(403, "Cross-site requests are refused");
+    const origin = c.req.header("origin");
+    if (!origin) throw new HttpError(403, "Missing Origin header");
+    const fromProxy = env.trustProxy || LOOPBACK.has(c.env?.peer ?? "");
+    const forwardedHost = fromProxy
+      ? c.req.header("x-forwarded-host")?.split(",")[0]?.trim()
+      : undefined;
+    const expectedHost = (forwardedHost || c.req.header("host") || new URL(c.req.url).host)
+      .toLowerCase();
+    let originHost: string;
+    try {
+      originHost = new URL(origin).host.toLowerCase();
+    } catch {
+      throw new HttpError(403, "Invalid Origin header");
+    }
+    if (originHost !== expectedHost) throw new HttpError(403, "Cross-origin requests are refused");
+    if (!viewer(c).canAct) throw new HttpError(403, "This dashboard is read-only for you");
+
+    const machineId = c.req.param("machine");
+    const containerId = c.req.param("container");
+    hub.checkShell(machineId, containerId);
+
+    if (!c.env?.upgrade) throw new HttpError(426, "WebSocket upgrade required");
+    const upgraded = c.env.upgrade(c.req.raw, {
+      machineId,
+      containerId,
+      cols: clampCols(c.req.query("cols")),
+      rows: clampRows(c.req.query("rows")),
+      viaAgent: false,
+      hub,
+    });
+    if (!upgraded) throw new HttpError(426, "WebSocket upgrade required");
+    return new Response(null);
+  });
+
   // The agent endpoints let another moorse show this machine. Off unless a token is set.
   app.use("/api/agent/*", async (c, next) => {
     if (!env.agentToken) throw new HttpError(404, "The agent is not enabled on this machine");
@@ -272,6 +314,26 @@ export function createApp(hub: Hub, env: Env) {
     return new Response(body, {
       headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" },
     });
+  });
+
+  app.get("/api/agent/containers/:container/shell", (c) => {
+    if (!actions.enabled) throw new HttpError(403, "Actions are turned off on that machine");
+    const machine = hub.localMachineId;
+    if (!machine) throw new HttpError(404, "This moorse has no local machine");
+    const containerId = c.req.param("container");
+    hub.checkShell(machine, containerId);
+
+    if (!c.env?.upgrade) throw new HttpError(426, "WebSocket upgrade required");
+    const upgraded = c.env.upgrade(c.req.raw, {
+      machineId: machine,
+      containerId,
+      cols: clampCols(c.req.query("cols")),
+      rows: clampRows(c.req.query("rows")),
+      viaAgent: true,
+      hub,
+    });
+    if (!upgraded) throw new HttpError(426, "WebSocket upgrade required");
+    return new Response(null);
   });
 
   app.all("/api/*", () => {

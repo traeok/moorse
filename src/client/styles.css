@@ -775,10 +775,15 @@
   translate: 24px 0;
   opacity: 0;
   transition:
+    width 240ms var(--ease-dash),
     translate 320ms var(--ease-dash),
     opacity 320ms var(--ease-dash),
     overlay 320ms allow-discrete,
     display 320ms allow-discrete;
+}
+
+.sheet[data-expanded] {
+  width: min(860px, 100vw);
 }
 
 .sheet[open] {
@@ -845,6 +850,33 @@
 .log-line[data-stream="stderr"] {
   box-shadow: inset 2px 0 0 var(--bad);
   background: color-mix(in oklch, var(--bad) 7%, transparent);
+}
+
+/* ── Container shell ────────────────────────────────────────────────────── */
+
+.shell-term {
+  padding: 4px 20px 16px;
+  overflow: hidden;
+  background: var(--tile);
+  cursor: text;
+}
+
+.shell-term .xterm {
+  height: 100%;
+  padding: 0;
+}
+
+.shell-term .xterm-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: var(--track) transparent;
+}
+
+.shell-term .xterm-helper-textarea:focus-visible {
+  outline: none;
+}
+
+.shell-bar {
+  background: var(--raised);
 }
 
 /* ── Toasts ─────────────────────────────────────────────────────────────── */

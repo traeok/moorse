@@ -13,6 +13,7 @@ import type { AlertSink } from "./alerts";
 import type { Config, Env } from "./config";
 import { DEMO_MACHINES, DemoServices, DemoSource } from "./demo";
 import { ServiceMonitor } from "./services";
+import type { ShellOptions, ShellSession } from "./shell";
 import {
   type AgentState,
   LocalSource,
@@ -279,6 +280,21 @@ export class Hub {
     }
     return machine.source.logs(containerId, options);
   }
+
+  /** Verifies that a container exists and is running before upgrading to a shell WebSocket. */
+  checkShell(machineId: string, containerId: string): void {
+    const machine = this.machine(machineId);
+    const container = machine.state.containers.find((c) => c.id === containerId);
+    if (!container) throw new NotFoundError("No such container");
+    if (container.state !== "running") {
+      throw new ConflictError("Container is not running");
+    }
+  }
+
+  shell(machineId: string, containerId: string, options: ShellOptions): Promise<ShellSession> {
+    this.checkShell(machineId, containerId);
+    return this.machine(machineId).source.shell(containerId, options);
+  }
 }
 
 export class NotFoundError extends Error {
@@ -287,6 +303,10 @@ export class NotFoundError extends Error {
 
 export class ForbiddenError extends Error {
   override name = "ForbiddenError";
+}
+
+export class ConflictError extends Error {
+  override name = "ConflictError";
 }
 
 function round(value: number): number {

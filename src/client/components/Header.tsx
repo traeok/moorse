@@ -32,8 +32,12 @@ export function Header({ dash, machineId }: { dash: DashState; machineId: string
   // Number keys switch machines, and 0 shows them all.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
       if (
-        event.target instanceof HTMLInputElement ||
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable) ||
+        document.querySelector("dialog[open]") !== null ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey

@@ -1,4 +1,4 @@
-import { ArrowUpRight, Play, RotateCw, Search, Square } from "lucide-react";
+import { ArrowUpRight, Play, RotateCw, Search, Square, Terminal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ContainerInfo, MachineState, TileSpec } from "../../shared/types";
 import { Sparkline } from "../charts/Sparkline";
@@ -39,7 +39,12 @@ export function ContainersTile({ spec, machine, canAct, portLinks, order }: Cont
   // "/" jumps to the search box, the way it does in most tools.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const typing = event.target instanceof HTMLInputElement;
+      const target = event.target;
+      const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable) ||
+        document.querySelector("dialog[open]") !== null;
       if (event.key === "/" && !typing && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
         search.current?.focus();
@@ -238,6 +243,17 @@ function Card({ container: c, machine, busy, canAct, link, now }: CardProps) {
           >
             <ArrowUpRight {...ICON} />
           </a>
+        )}
+        {canAct && c.state === "running" && (
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={`Shell in ${c.label}`}
+            data-tip="Shell"
+            onClick={() => openContainer(machine.id, c.id, "shell")}
+          >
+            <Terminal {...ICON} />
+          </button>
         )}
         {canAct && up && (
           <button

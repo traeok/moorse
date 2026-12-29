@@ -245,3 +245,12 @@ export interface LogLine {
 export interface ApiError {
   error: string;
 }
+
+/** Control frames sent from the browser to `/api/machines/:machine/containers/:container/shell`. */
+export type ShellClientEvent = { type: "resize"; cols: number; rows: number };
+
+/** Control frames sent from the server over the shell WebSocket; raw PTY output uses binary frames. */
+export type ShellServerEvent =
+  | { type: "ready"; shell: string }
+  | { type: "exit"; code: number | null }
+  | { type: "error"; message: string };
