@@ -135,15 +135,15 @@ annotated example.
 
 ## Environment variables
 
-| Variable             | Default                       | Meaning                                                  |
-| -------------------- | ----------------------------- | -------------------------------------------------------- |
-| `MOORSE_HOST`        | `127.0.0.1`                   | Listen address                                           |
-| `MOORSE_PORT`        | `7070`                        | Listen port                                              |
-| `MOORSE_CONFIG`      | `config/moorse.yaml`          | Config file (`/config/moorse.yaml` in Docker)            |
-| `MOORSE_STATE`       | next to config file           | Alerts state file path                                   |
-| `MOORSE_HOST_ROOT`   | empty                         | Host `/` mount inside Docker                             |
-| `MOORSE_STACKS`      | empty                         | Directory of Compose stacks (one subfolder per stack)    |
-| `DOCKER_HOST`        | `unix:///var/run/docker.sock` | Engine API (`unix://`, `tcp://`, `http://`)              |
-| `MOORSE_AGENT_TOKEN` | empty                         | Enables agent endpoints for another moorse               |
-| `MOORSE_TRUST_PROXY` | off                           | Trust Tailscale identity headers from any peer           |
-| `MOORSE_DEMO`        | off                           | Serve made-up demo data                                  |
+| Variable             | Default                       | Meaning                                               |
+| -------------------- | ----------------------------- | ----------------------------------------------------- |
+| `MOORSE_HOST`        | `127.0.0.1`                   | Listen address                                        |
+| `MOORSE_PORT`        | `7070`                        | Listen port                                           |
+| `MOORSE_CONFIG`      | `config/moorse.yaml`          | Config file (`/config/moorse.yaml` in Docker)         |
+| `MOORSE_STATE`       | next to config file           | Alerts state file path                                |
+| `MOORSE_HOST_ROOT`   | empty                         | Host `/` mount inside Docker                          |
+| `MOORSE_STACKS`      | empty                         | Directory of Compose stacks (one subfolder per stack) |
+| `DOCKER_HOST`        | `unix:///var/run/docker.sock` | Engine API (`unix://`, `tcp://`, `http://`)           |
+| `MOORSE_AGENT_TOKEN` | empty                         | Enables agent endpoints for another moorse            |
+| `MOORSE_TRUST_PROXY` | off                           | Trust Tailscale identity headers from any peer        |
+| `MOORSE_DEMO`        | off                           | Serve made-up demo data                               |

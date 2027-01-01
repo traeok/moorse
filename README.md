@@ -53,15 +53,15 @@ demo mode.
 
 ## Documentation
 
-| Guide                                              | What's inside                                                                           |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [Installation](docs/installation.md)               | Linux Docker Compose, macOS Homebrew & LaunchAgent, Docker-on-Mac hybrid, and demo mode |
-| [Configuration](docs/configuration.md)             | Live-reloading YAML, container labels, services, Compose stacks, updates, and env vars  |
-| [Multi-machine setup](docs/multi-machine.md)       | Connecting remote hosts via `MOORSE_AGENT_TOKEN` and per-machine options                |
-| [Alerts](docs/alerts.md)                           | Push notifications via self-hosted ntfy, trigger rules, muting, and off-box monitoring  |
-| [Security](docs/security.md)                       | Network exposure, Tailscale user permissions, CSRF/WebSocket checks, and boundaries     |
-| [Development](docs/development.md)                 | Tech stack, local dev server, tests, linting, and building release binaries             |
-| [Example config](config/moorse.example.yaml)       | Annotated `moorse.yaml` covering every available option                                 |
+| Guide                                        | What's inside                                                                           |
+| -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [Installation](docs/installation.md)         | Linux Docker Compose, macOS Homebrew & LaunchAgent, Docker-on-Mac hybrid, and demo mode |
+| [Configuration](docs/configuration.md)       | Live-reloading YAML, container labels, services, Compose stacks, updates, and env vars  |
+| [Multi-machine setup](docs/multi-machine.md) | Connecting remote hosts via `MOORSE_AGENT_TOKEN` and per-machine options                |
+| [Alerts](docs/alerts.md)                     | Push notifications via self-hosted ntfy, trigger rules, muting, and off-box monitoring  |
+| [Security](docs/security.md)                 | Network exposure, Tailscale user permissions, CSRF/WebSocket checks, and boundaries     |
+| [Development](docs/development.md)           | Tech stack, local dev server, tests, linting, and building release binaries             |
+| [Example config](config/moorse.example.yaml) | Annotated `moorse.yaml` covering every available option                                 |
 
 ## License
 
