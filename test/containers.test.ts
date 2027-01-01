@@ -292,13 +292,35 @@ describe("ContainerCollector", () => {
     }
   });
 
-  test("a container is inspected again only when its state changes", async () => {
-    const entries = [entry("app")];
+  test("a running container can restart and report an OOM kill without a change in the listing", async () => {
+    const app = entry("app");
+    let restarts = 0;
+    const docker = {
+      list: async () => [app],
+      inspect: async () => ({
+        Id: app.Id,
+        RestartCount: restarts,
+        State: { OOMKilled: restarts > 0, ExitCode: 137 },
+      }),
+      stats: async () => ({}),
+    } as unknown as DockerClient;
+    const c = new ContainerCollector(docker, parseConfig("", "/config", {}).containers, null);
+    expect((await c.poll())[0]).toMatchObject({ restarts: 0, oomKilled: false });
+    restarts++;
+    expect((await c.poll())[0]).toMatchObject({ restarts: 1, oomKilled: true, exitCode: null });
+    app.State = "restarting";
+    expect((await c.poll())[0]?.oomKilled).toBe(true);
+    app.State = "exited";
+    expect((await c.poll())[0]).toMatchObject({ oomKilled: true, exitCode: 137 });
+  });
+
+  test("a stopped container's inspection is reused until its state changes", async () => {
+    const entries = [entry("app", { State: "exited", Status: "Exited (0) 2 hours ago" })];
     const { collector: c, calls } = collector(entries, "");
     await c.poll();
     await c.poll();
     expect(calls).toHaveLength(1);
-    (entries[0] as DockerListEntry).Status = "Up 2 hours (unhealthy)";
+    (entries[0] as DockerListEntry).State = "running";
     await c.poll();
     expect(calls).toHaveLength(2);
   });

@@ -66,6 +66,7 @@ function container(name: string, extra: Partial<ContainerInfo> = {}): ContainerI
     health: null,
     exitCode: null,
     oomKilled: false,
+    restarts: 0,
     muted: false,
     ...extra,
   } as ContainerInfo;
@@ -223,6 +224,55 @@ describe("machines", () => {
 });
 
 describe("containers", () => {
+  test("restarts between running polls alert once until the count settles for 30 seconds", () => {
+    const { alerts, inbox, after } = setup();
+    const poll = (restarts: number) =>
+      alerts.containers("nas", UP, [container("app", { restarts })]);
+    poll(4);
+    poll(4);
+    expect(inbox.take()).toEqual([]);
+    poll(5);
+    expect(inbox.take()).toEqual(["down: app on nas restarted. Docker restarted it between polls"]);
+    poll(5);
+    after(20_000);
+    poll(7);
+    after(5_000);
+    poll(7);
+    after(29_000);
+    expect(inbox.take()).toEqual([]);
+    after(1_000);
+    expect(inbox.take()).toEqual(["up: app on nas is back. Running again. Down for 25 seconds."]);
+  });
+
+  test("an OOM kill explains a restart and a lingering flag does not block recovery", () => {
+    const { alerts, inbox, after } = setup();
+    alerts.containers("nas", UP, [container("app")]);
+    const restarted = container("app", { restarts: 1, oomKilled: true });
+    alerts.containers("nas", UP, [restarted]);
+    expect(inbox.take()).toEqual([
+      "down: app on nas ran out of memory. Killed by the kernel and restarted by Docker",
+    ]);
+    alerts.containers("nas", UP, [restarted]);
+    after(30_000);
+    expect(inbox.take()).toHaveLength(1);
+    alerts.containers("nas", UP, [container("job", { state: "restarting", oomKilled: true })]);
+    expect(inbox.notices[0]?.title).toBe("job on nas ran out of memory");
+  });
+
+  test("a counter reset, replacement, or first poll after unmuting sets a new baseline", () => {
+    const { alerts, inbox } = setup();
+    const poll = (id: string, restarts: number, muted = false) =>
+      alerts.containers("nas", UP, [container("app", { id, restarts, muted })]);
+    poll("a", 4);
+    poll("a", 0);
+    poll("b", 2);
+    poll("b", 3, true);
+    poll("b", 4);
+    expect(inbox.take()).toEqual([]);
+    poll("b", 5);
+    expect(inbox.take()).toHaveLength(1);
+  });
+
   test("an error exit, a dead container, an unhealthy one and a crash loop alert at once", () => {
     const { alerts, inbox } = setup();
     // Seen running first: one already stopped when alerts start says nothing.

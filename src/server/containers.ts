@@ -211,9 +211,10 @@ export class ContainerCollector {
         this.tracked.set(entry.Id, item);
       }
 
-      // Start time, exit code and restart count only change when the state does.
+      // An automatic restart can begin and finish between two identical listings.
+      // Only inspect gives us the restart count and OOM flag.
       const key = `${entry.State}|${parseHealth(entry.Status)}|${/\((\d+)\)/.exec(entry.Status)?.[1] ?? ""}`;
-      if (key !== item.inspectKey) {
+      if (entry.State === "running" || entry.State === "restarting" || key !== item.inspectKey) {
         try {
           item.inspect = await this.docker.inspect(entry.Id);
           item.inspectKey = key;
@@ -325,7 +326,7 @@ export class ContainerCollector {
       state,
       health: parseHealth(entry.Status),
       exitCode: exit ? Number(exit[1]) : state === "exited" ? (inspected?.ExitCode ?? null) : null,
-      oomKilled: state === "exited" && inspected?.OOMKilled === true,
+      oomKilled: inspected?.OOMKilled === true,
       muted:
         override?.alerts !== undefined ? !override.alerts : labels["moorse.alerts"] === "false",
       startedAt: parseTime(inspected?.StartedAt),

@@ -47,6 +47,8 @@ export interface AlertSink {
 }
 
 interface Reading {
+  /** Counters belong to a Docker id, though the alert follows the container name. */
+  container?: Pick<ContainerInfo, "id" | "restarts" | "oomKilled">;
   failing: boolean;
   /** What it is about, as a notice names it: "nas", "Jellyfin on atlas". */
   subject: string;
@@ -129,14 +131,22 @@ export function isCleanExit(container: Pick<ContainerInfo, "exitCode" | "oomKill
 }
 
 /** Whether a container is in trouble, and how a notice would put it. */
-export function containerReading(container: ContainerInfo, machine: string): Reading {
+export function containerReading(
+  container: ContainerInfo,
+  machine: string,
+  previous?: Reading["container"],
+): Reading {
   const subject = `${container.label} on ${machine}`;
-  const failing = (what: string, message: string) => ({ failing: true, subject, what, message });
-  const fine = (what: string, message: string) => ({ failing: false, subject, what, message });
+  const { id, restarts, oomKilled } = container;
+  const base = { subject, container: { id, restarts, oomKilled } };
+  const failing = (what: string, message: string) => ({ ...base, failing: true, what, message });
+  const fine = (what: string, message: string) => ({ ...base, failing: false, what, message });
   switch (container.state) {
     case "dead":
       return failing("is dead", "Docker could not stop or remove it cleanly");
     case "restarting":
+      if (oomKilled)
+        return failing("ran out of memory", "Docker is restarting it after an OOM kill");
       return failing("keeps restarting", "It exits and Docker starts it again");
     case "exited":
       if (container.oomKilled) {
@@ -150,6 +160,14 @@ export function containerReading(container: ContainerInfo, machine: string): Rea
       }
       return fine("was stopped", "Stopped cleanly");
     case "running":
+      if (previous?.id === id) {
+        // A running container may keep the flag from its last exit. Report the event once.
+        const restarted = restarts > previous.restarts;
+        if (oomKilled && (restarted || !previous.oomKilled)) {
+          return failing("ran out of memory", "Killed by the kernel and restarted by Docker");
+        }
+        if (restarted) return failing("restarted", "Docker restarted it between polls");
+      }
       if (container.health === "unhealthy") {
         return failing("is unhealthy", "Its health check is failing");
       }
@@ -322,7 +340,8 @@ export class Alerts implements AlertSink {
       }
       seen.add(key);
       if (stopped.has(key)) continue;
-      this.observe(key, containerReading(container, name), CONTAINER_RULE);
+      const previous = this.tracked.get(key)?.reading?.container;
+      this.observe(key, containerReading(container, name, previous), CONTAINER_RULE);
     }
     // A container that failed and is now gone is no longer failing.
     for (const key of this.keys(`container:${id}:`)) {

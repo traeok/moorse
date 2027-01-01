@@ -33,6 +33,12 @@ URL).
 | Container | Non-zero/OOM exit (not `docker stop`/`kill`), crash-loop, unhealthy | Up for 30s, stopped cleanly, or removed |
 | Service   | Two consecutive check failures                                      | A check succeeds                        |
 
+If Docker restarts a container between polls, an increase in its restart count
+triggers an alert even when it is already running again. The first reading of
+each container ID sets the baseline. The alert names an out-of-memory kill
+when Docker still reports it. Further restarts reset the 30-second recovery
+wait without sending another alert.
+
 ## Muting
 
 You can silence alerts at any level:
