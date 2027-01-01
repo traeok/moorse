@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { connect as connectTls } from "node:tls";
 import type { ContainerAction, LogLine } from "../shared/types";
+import { ByteLines } from "./log-lines";
 import type { ShellOptions, ShellSession } from "./shell";
 
 /**
@@ -137,12 +138,10 @@ export function parseLogLine(raw: string, stream: LogLine["stream"]): LogLine {
  * containers with a TTY skip the framing and send raw bytes.
  */
 export class LogDemuxer {
-  private pending = new Uint8Array(0);
-  private partial: Record<LogLine["stream"], string> = { stdout: "", stderr: "" };
-  private decoders = {
-    stdout: new TextDecoder("utf-8", { fatal: false }),
-    stderr: new TextDecoder("utf-8", { fatal: false }),
-  };
+  private header = new Uint8Array(8);
+  private headerBytes = 0;
+  private remaining = 0;
+  private partial = { stdout: new ByteLines(64 * 1024), stderr: new ByteLines(64 * 1024) };
 
   constructor(private readonly tty: boolean) {}
 
@@ -152,19 +151,24 @@ export class LogDemuxer {
       this.text("stdout", chunk, lines);
       return lines;
     }
-    const data = new Uint8Array(this.pending.length + chunk.length);
-    data.set(this.pending);
-    data.set(chunk, this.pending.length);
-    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    // Feed payloads straight to the line reader, even if a large frame is incomplete.
     let offset = 0;
-    while (data.length - offset >= 8) {
-      const size = view.getUint32(offset + 4);
-      if (data.length - offset - 8 < size) break;
-      const stream = data[offset] === 2 ? "stderr" : "stdout";
-      this.text(stream, data.subarray(offset + 8, offset + 8 + size), lines);
-      offset += 8 + size;
+    while (offset < chunk.length) {
+      if (!this.remaining) {
+        const count = Math.min(8 - this.headerBytes, chunk.length - offset);
+        this.header.set(chunk.subarray(offset, offset + count), this.headerBytes);
+        this.headerBytes += count;
+        offset += count;
+        if (this.headerBytes < 8) break;
+        this.remaining = new DataView(this.header.buffer).getUint32(4);
+        this.headerBytes = 0;
+      }
+      const count = Math.min(this.remaining, chunk.length - offset);
+      const stream = this.header[0] === 2 ? "stderr" : "stdout";
+      this.text(stream, chunk.subarray(offset, offset + count), lines);
+      offset += count;
+      this.remaining -= count;
     }
-    this.pending = data.slice(offset);
     return lines;
   }
 
@@ -172,17 +176,18 @@ export class LogDemuxer {
   flush(): LogLine[] {
     const lines: LogLine[] = [];
     for (const stream of ["stdout", "stderr"] as const) {
-      if (this.partial[stream]) lines.push(parseLogLine(this.partial[stream], stream));
-      this.partial[stream] = "";
+      const text = this.partial[stream].flush();
+      if (text) lines.push(parseLogLine(text, stream));
     }
     return lines;
   }
 
   private text(stream: LogLine["stream"], bytes: Uint8Array, out: LogLine[]): void {
-    const text = this.partial[stream] + this.decoders[stream].decode(bytes, { stream: true });
-    const parts = text.split("\n");
-    this.partial[stream] = parts.pop() ?? "";
-    for (const part of parts) out.push(parseLogLine(part, stream));
+    for (const { text, truncated } of this.partial[stream].push(bytes)) {
+      const line = parseLogLine(text, stream);
+      if (truncated) line.text += "… [truncated]";
+      out.push(line);
+    }
   }
 }
 

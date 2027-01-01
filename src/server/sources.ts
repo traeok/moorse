@@ -21,6 +21,7 @@ import { readAgentState } from "./agent-state";
 import type { Config, Env, MachineConfig } from "./config";
 import { ContainerCollector, detectSelfId } from "./containers";
 import { DockerClient, DockerError, findDockerSocket } from "./docker";
+import { ByteLines, MAX_LOG_ROW_BYTES, readLogRow } from "./log-lines";
 import type { ShellOptions, ShellSession } from "./shell";
 import { StackManager } from "./stacks";
 import { LinuxSystemReader, type VitalsReader } from "./system";
@@ -462,17 +463,19 @@ export class RemoteSource implements MachineSource {
     );
     if (!response.ok || !response.body) throw new Error(await failureText(response));
     // The agent streams newline-delimited JSON, one batch of lines per row.
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = "";
+    const reader = response.body.getReader();
+    const rows = new ByteLines(MAX_LOG_ROW_BYTES);
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        buffer += value;
-        const rows = buffer.split("\n");
-        buffer = rows.pop() ?? "";
-        for (const row of rows) if (row.trim()) yield JSON.parse(row) as LogLine[];
+        for (const { text, truncated } of rows.push(value)) {
+          if (truncated) throw new Error(`${this.name} sent a log row larger than 1 MiB`);
+          if (text.trim()) yield readLogRow(text, this.name);
+        }
       }
+      const last = rows.flush();
+      if (last.trim()) yield readLogRow(last, this.name);
     } catch (error) {
       if (!options.signal.aborted) throw error;
     } finally {
@@ -694,16 +697,35 @@ class UnreadableAnswer extends Error {
   override name = "UnreadableAnswer";
 }
 
+const MAX_ERROR_BYTES = 8192;
+const MAX_ERROR_LENGTH = 512;
+
 async function failureText(response: Response): Promise<string> {
-  if (response.status === 401 || response.status === 403) return "The agent rejected the token";
-  if (response.status === 404) return "No moorse agent at that address";
+  const fallback = `The agent answered ${response.status}`;
+  const reader = response.body?.getReader();
   try {
-    const body = (await response.json()) as { error?: string };
-    if (body.error) return body.error;
+    if (response.status === 401 || response.status === 403) return "The agent rejected the token";
+    if (response.status === 404) return "No moorse agent at that address";
+    if (!reader) return fallback;
+    const bytes = new Uint8Array(MAX_ERROR_BYTES);
+    let used = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (used + value.length > bytes.length) return fallback;
+      bytes.set(value, used);
+      used += value.length;
+    }
+    const body = JSON.parse(new TextDecoder().decode(bytes.subarray(0, used)));
+    if (typeof body?.error !== "string") return fallback;
+    const message = body.error.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
+    if (message.length > MAX_ERROR_LENGTH) return `${message.slice(0, MAX_ERROR_LENGTH - 1)}…`;
+    return message || fallback;
   } catch {
-    // Fall through to the status code.
+    return fallback;
+  } finally {
+    reader?.cancel().catch(() => {});
   }
-  return `The agent answered ${response.status}`;
 }
 
 function describeRemoteFailure(error: unknown): string {

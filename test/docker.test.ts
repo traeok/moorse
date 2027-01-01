@@ -86,6 +86,28 @@ describe("LogDemuxer", () => {
     expect(texts(demux.flush())).toEqual(["stderr:dying words"]);
     expect(demux.flush()).toEqual([]);
   });
+
+  test("a TTY line is cut once, then skipped through its newline", () => {
+    const demux = new LogDemuxer(true);
+    const bytes = new TextEncoder();
+    const limit = "x".repeat(64 * 1024);
+    expect(demux.push(bytes.encode(limit))).toEqual([]);
+    const [line] = demux.push(bytes.encode("more\r"));
+    expect(line?.text === `${limit}… [truncated]`).toBe(true);
+    expect(texts(demux.push(bytes.encode("still more\nnext\n")))).toEqual(["stdout:next"]);
+    expect(demux.flush()).toEqual([]);
+  });
+
+  test("a long frame is cut before its end and only that stream skips the rest of the line", () => {
+    const demux = new LogDemuxer(false);
+    const data = frame(2, "é".repeat(40_000));
+    const [line] = demux.push(data.subarray(0, 70_000));
+    expect(line?.stream).toBe("stderr");
+    expect(line?.text === `${"é".repeat(32_768)}… [truncated]`).toBe(true);
+    expect(
+      texts(demux.push(concat(data.subarray(70_000), frame(1, "ok\n"), frame(2, "end\nyes\n")))),
+    ).toEqual(["stdout:ok", "stderr:yes"]);
+  });
 });
 
 describe("DockerClient against a stand-in Engine API", () => {

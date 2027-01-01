@@ -13,6 +13,7 @@ import {
 import type { Env } from "./config";
 import { DockerError } from "./docker";
 import { ConflictError, ForbiddenError, type Hub, NotFoundError, type Viewer } from "./hub";
+import { encodeLogRows } from "./log-lines";
 import { clampCols, clampRows, type ShellSocketData } from "./shell";
 import {
   StackConflictError,
@@ -432,7 +433,6 @@ export function createApp(hub: Hub, env: Env) {
       follow: c.req.query("follow") !== "false",
       signal: abort.signal,
     });
-    const encoder = new TextEncoder();
     const unregister = hub.onClose(() => abort.abort());
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {
@@ -442,7 +442,7 @@ export function createApp(hub: Hub, env: Env) {
             unregister();
             controller.close();
           } else {
-            controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
+            for (const row of encodeLogRows(value)) controller.enqueue(row);
           }
         } catch (error) {
           unregister();

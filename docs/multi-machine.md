@@ -48,3 +48,13 @@ Each entry under `machines` also accepts:
   `[/, /mnt/media]`)
 - `alerts`: `false` to mute all alerts for the machine, or an object with
   `offline`, `containers`, and `mute` glob patterns (see [Alerts](alerts.md))
+
+## Container log limits
+
+moorse keeps the first 64 KiB of each Docker log line, marks longer lines
+with `… [truncated]`, and resumes at the next newline on that stream.
+This applies to both local and remote hosts running this version.
+
+Agents send batches of lines as newline-delimited JSON. If a row exceeds
+1 MiB or contains invalid log data, the dashboard stops that log stream
+and names the machine in the error.

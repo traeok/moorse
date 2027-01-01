@@ -214,6 +214,15 @@ async function watch(polls: number, given: Script, using = config): Promise<Watc
 
 const unreadable = (problem: string) => `nas sent an answer moorse could not read (${problem})`;
 
+test("a remote failure cannot send a whole error page into status, alerts or logs", async () => {
+  const { statuses, warnings, machine } = await watch(1, () =>
+    Response.json({ error: "x".repeat(1_000_000) }, { status: 500 }),
+  );
+  expect(statuses).toEqual([[false, "The agent answered 500"]]);
+  expect(machine.error).toBe("The agent answered 500");
+  expect(warnings[0]?.length).toBeLessThan(200);
+});
+
 const text =
   (body: string, type = "application/json") =>
   () =>
